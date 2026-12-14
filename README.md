@@ -1,4 +1,4 @@
-# Alien Trilogy: Atlantean98 Enhanced Version
+# Alien Trilogy: Enhanced Version
 
 A native Windows port of *Alien Trilogy* (Probe/Acclaim, 1996). The game's logic was recovered from the original
 executable as C++, routine by routine, and runs on the PlayStation version's data from your own disc, with modern
@@ -17,8 +17,8 @@ By **Atlantean / NobleElite**. Current version: **v0.9.7.1-beta**.
 > **Not the official remaster.** Nightdive Studios and Atari have announced their own remaster of the game,
 > [*Alien Trilogy: Definitive Edition*](https://www.pcgamer.com/games/fps/the-scariest-fps-of-the-90s-is-getting-a-modern-remaster-from-nightdive-studios/),
 > for PC and consoles. This project is unrelated to it: an unofficial fan port, previously called *Alien Trilogy:
-> Remastered*, now renamed **Alien Trilogy: Atlantean98 Enhanced Version** so the two aren't confused.
-> The download and folder names below still say "Remastered" for now.
+> Remastered*, now renamed **Alien Trilogy: Enhanced Version** so the two aren't confused.
+> Downloads up to v0.9.7.1 still use the old "Remastered" file names.
 >
 > Thank you all for your help, I will continue to work on this with the fixes and additional game modes for this repo, but I may slow
 > down development, and if Atari and/or Nightdive Studios would like me to take this repo down, I will do so.
@@ -31,7 +31,7 @@ By **Atlantean / NobleElite**. Current version: **v0.9.7.1-beta**.
 
 ## New in v0.9.7-beta
 
-[![Alien Trilogy: Atlantean98 Enhanced Version - what's coming in v0.9.7-beta](https://img.youtube.com/vi/yoZnDUhhbtQ/maxresdefault.jpg)](https://youtu.be/yoZnDUhhbtQ)
+[![Alien Trilogy: Enhanced Version - what's coming in v0.9.7-beta](https://img.youtube.com/vi/yoZnDUhhbtQ/maxresdefault.jpg)](https://youtu.be/yoZnDUhhbtQ)
 
 **Click on the image above to see some of the A/B fixes in action on YouTube!**
 
@@ -57,8 +57,8 @@ Watch the video above for the changes in action.
 
 You don't need to build anything to play:
 
-1. Download the latest `Alien_Trilogy_Remastered_v….zip` from the [Releases](../../releases) page and extract it.
-2. Run `Alien Trilogy Remastered.exe`, select your own disc image's `.cue` file (PlayStation, NTSC-U / USA,
+1. Download the latest `Alien_Trilogy_Enhanced_Version_v….zip` from the [Releases](../../releases) page and extract it.
+2. Run `Alien Trilogy Enhanced Version.exe`, select your own disc image's `.cue` file (PlayStation, NTSC-U / USA,
    SLUS-00007, dumped as BIN/CUE), and wait for the import.
 3. Click **PLAY**.
 
@@ -181,7 +181,7 @@ a CUE/BIN dump. The import step reads it and writes the game's data into `GameDa
 
 ## Getting started
 
-Clone or extract the repository to a **short folder path**, such as `C:\src\Alien-Trilogy-Remastered`: the graphics
+Clone or extract the repository to a **short folder path**, such as `C:\src\Alien-Trilogy-Enhanced-Version`: the graphics
 library the build downloads has very long file paths, and deep folders (Desktop, Downloads, OneDrive) can pass
 Windows' path-length limit. Run these from the repository root.
 
@@ -210,7 +210,7 @@ Windows' path-length limit. Run these from the repository root.
 ### Packaging a release
 
 `python tools/package_release.py` builds the player package: the launcher, a stripped Release build, the importer
-with a private Python, and the player README. It writes `Release/Alien_Trilogy_Remastered_v<version>/` and a zip of
+with a private Python, and the player README. It writes `Release/Alien_Trilogy_Enhanced_Version_v<version>/` and a zip of
 it, and refuses to finish if any game data or local user path ends up inside. It needs a Release build first:
 
 ```
