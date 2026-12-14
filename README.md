@@ -29,6 +29,21 @@ By **Atlantean / NobleElite**. Current version: **v0.9.7.1-beta**.
 > The link to the official Definitive Edition is here: https://www.gog.com/en/game/alien_trilogy_definitive_edition
 > **Please go and wishlist and support the official game!**
 
+## Coming in v0.9.8
+
+[![Alien Trilogy: Enhanced Version - what's coming in v0.9.8](https://img.youtube.com/vi/EifShVR57-8/maxresdefault.jpg)](https://youtu.be/EifShVR57-8)
+
+**Click on the image above to see what's coming in v0.9.8 on YouTube!**
+
+v0.9.8 is due on Wednesday 16 December. Some of what's in it:
+
+- **Randomised mode**, which shuffles the items in each level, and the **Death March** difficulty.
+- **Split-screen multiplayer** on one PC, under Play Game > Multiplayer.
+- **The original's Auto Mapper close-up**, with its zoom, scroll sound and player arrow, plus a **Map: Always** option
+  that shows the whole level without needing the Auto Mapper.
+- **Item timers**, **Shot aim**, **player bullet speed** options and **HUD opacity** down to hidden.
+- **New cheats**, and fixes for acid, grenades, fullscreen flicker and the software renderer.
+
 ## New in v0.9.7-beta
 
 [![Alien Trilogy: Enhanced Version - what's coming in v0.9.7-beta](https://img.youtube.com/vi/yoZnDUhhbtQ/maxresdefault.jpg)](https://youtu.be/yoZnDUhhbtQ)
