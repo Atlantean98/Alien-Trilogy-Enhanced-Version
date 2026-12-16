@@ -4,7 +4,7 @@ A native Windows port of *Alien Trilogy* (Probe/Acclaim, 1996). The game's logic
 executable as C++, routine by routine, and runs on the PlayStation version's data from your own disc, with modern
 rendering and controls and a set of new modes.
 
-By **Atlantean / NobleElite**. Current version: **v0.9.7.1-beta**.
+By **Atlantean / NobleElite**. Current version: **v0.9.8-beta**.
 
 > [!CAUTION]
 > **Beware of malware "fixes" in issue comments.** Scam accounts post replies on the Issues page that look like
@@ -29,44 +29,25 @@ By **Atlantean / NobleElite**. Current version: **v0.9.7.1-beta**.
 > The link to the official Definitive Edition is here: https://www.gog.com/en/game/alien_trilogy_definitive_edition
 > **Please go and wishlist and support the official game!**
 
-## Coming in v0.9.8
+## New in v0.9.8-beta
 
-[![Alien Trilogy: Enhanced Version - what's coming in v0.9.8](https://img.youtube.com/vi/EifShVR57-8/maxresdefault.jpg)](https://youtu.be/EifShVR57-8)
+[![Alien Trilogy: Enhanced Version - what's new in v0.9.8](https://img.youtube.com/vi/EifShVR57-8/maxresdefault.jpg)](https://youtu.be/EifShVR57-8)
 
-**Click on the image above to see what's coming in v0.9.8 on YouTube!**
+**Click on the image above to see what's new in v0.9.8 on YouTube!**
 
-v0.9.8 is due on Wednesday 16 December. Some of what's in it:
+Out now. The full list is in the [release notes](../../releases/tag/v0.9.8-beta); the highlights:
 
-- **Randomised mode**, which shuffles the items in each level, and the **Death March** difficulty.
-- **Split-screen multiplayer** on one PC, under Play Game > Multiplayer.
-- **The original's Auto Mapper close-up**, with its zoom, scroll sound and player arrow, plus a **Map: Always** option
-  that shows the whole level without needing the Auto Mapper.
-- **Item timers**, **Shot aim**, **player bullet speed** options and **HUD opacity** down to hidden.
-- **New cheats**, and fixes for acid, grenades, fullscreen flicker and the software renderer.
-
-## New in v0.9.7-beta
-
-[![Alien Trilogy: Enhanced Version - what's coming in v0.9.7-beta](https://img.youtube.com/vi/yoZnDUhhbtQ/maxresdefault.jpg)](https://youtu.be/yoZnDUhhbtQ)
-
-**Click on the image above to see some of the A/B fixes in action on YouTube!**
-
-A major accuracy update, out now. It was tested side by side against the original PlayStation game, reading its
-live memory while playing, so the port now matches it far more closely. The full list is in the
-[release notes](../../releases/tag/v0.9.7-beta); the highlights:
-
-- **Enemy AI rebuilt from the original's code.** Xenomorphs, dogs, warriors, Queens and the human enemies chase, flank
-  and give up as they do on the PlayStation, at its speeds, and they see you and wake up in the same places.
-- **Weapons.** The original's pistol fire rate, reload timing and shotgun knockback. Seismic charges and grenades no
-  longer freeze in mid-air when thrown while moving sideways or backwards.
-- **Falling damage** from high drops, the original's step-up onto ledges, and its **death animation and fade to black**,
-  frame for frame.
-- **Atmosphere Basement's organic walls** block your way until you blow them up, as in the original.
-- Eggs, pickups, hazards, the facehugger latch, the Handler and ceiling aliens were checked against the original too.
-- **Sound** at the original's volumes, a tidier **Options** menu split into Display, Graphics and Modern Enhancements,
-  and fewer antivirus false alarms.
-- **A few of the smaller changes are not in this video.**
-
-Watch the video above for the changes in action.
+- **Randomised mode**, which shuffles the enemies, items and level order with a seed of its own, and the **Death March**
+  difficulty.
+- **Split-screen co-op** on one PC, under Play Game > Multiplayer, for the campaign and Survival.
+- **The launcher updates itself** from this repository's releases, bringing your import, settings and saves along.
+- **The original's map**, with its close-up, scroll sound and player arrow, under mist that clears as you explore, and
+  a new **HUD minimap**.
+- **Bullet speed**, **Strafing**, **Shot aim**, **Item timers** and **HUD backing** options, and **HUD opacity** down to
+  hidden.
+- **100% alien kills in every level**, battery panels that no longer shut doors they opened, grenades that hit enemies,
+  and fixes for the software renderer and the Steam Deck.
+- **New cheats** and a **Brazilian Portuguese** translation.
 
 ## Download and play
 
