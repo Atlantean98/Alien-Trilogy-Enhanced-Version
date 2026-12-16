@@ -63,7 +63,7 @@ void ExplorerFont::buildExtra(){
    {L'õ',L'o',Tilde},{L'ö',L'o',Diaeresis},{L'ú',L'u',Acute},{L'ù',L'u',Grave},{L'û',L'u',Circumflex},{L'ü',L'u',Diaeresis},{L'ñ',L'n',Tilde},{L'ç',L'c',Cedilla},
    {L'Á',L'A',Acute},{L'À',L'A',Grave},{L'Â',L'A',Circumflex},{L'Ä',L'A',Diaeresis},{L'É',L'E',Acute},{L'È',L'E',Grave},{L'Ê',L'E',Circumflex},{L'Ë',L'E',Diaeresis},
    {L'Í',L'I',Acute},{L'Ì',L'I',Grave},{L'Î',L'I',Circumflex},{L'Ï',L'I',Diaeresis},{L'Ó',L'O',Acute},{L'Ò',L'O',Grave},{L'Ô',L'O',Circumflex},{L'Ö',L'O',Diaeresis},
-   {L'Ú',L'U',Acute},{L'Ù',L'U',Grave},{L'Û',L'U',Circumflex},{L'Ü',L'U',Diaeresis},{L'Ñ',L'N',Tilde},{L'Ç',L'C',Cedilla}};
+   {L'Ú',L'U',Acute},{L'Ù',L'U',Grave},{L'Û',L'U',Circumflex},{L'Ü',L'U',Diaeresis},{L'Ñ',L'N',Tilde},{L'Ç',L'C',Cedilla},{L'Ã',L'A',Tilde},{L'Õ',L'O',Tilde}};
   const int stroke=smallFont?1:2;
   auto rowsOf=[&](wchar_t base,int from,int to){std::vector<std::string> rows;auto r=latin(base);if(!r)return rows;
    for(int y=from;y<to;++y){std::string row;for(unsigned x=0;x+1<r->width;++x){auto px=atlas.pixel(r->page,r->x+x,r->y+y);row+=(px&0xffffff)?'#':'.';}rows.push_back(row);}

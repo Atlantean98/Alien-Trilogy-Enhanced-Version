@@ -36,6 +36,49 @@ ARENAS = {"Colony Hive": "コロニーの巣", "Foundry Lair": "鋳造所の巣"
 DIFFICULTIES = {"Acid Reign": "酸の支配", "Raging Terror": "怒れる恐怖", "Xenomania": "ゼノマニア"}
 
 UI = {
+    "Split-screen": "画面分割",
+    "Play the campaign or either Survival mode with a friend on this PC.": "このPCで友達とキャンペーンやサバイバルモードをプレイします。",
+    "All 35 missions in order, with a save of its own.": "全35ミッションを順番に。専用のセーブがあります。",
+    "New campaign": "新しいキャンペーン",
+    "Start the split-screen campaign from the first mission.": "画面分割キャンペーンを最初のミッションから始めます。",
+    "Return to main menu": "メインメニューに戻る",
+    "Mission #.#.#": "ミッション #.#.#",
+    "Keyboard and mouse": "キーボードとマウス",
+    "Connect a controller": "コントローラーを接続してください",
+    "or keyboard and mouse": "またはキーボードとマウス",
+    "PLAYER #": "プレイヤー#",
+    "Connect a controller for player #.": "プレイヤー#用のコントローラーを接続してください。",
+    "Player #'s controller disconnected": "プレイヤー#のコントローラーが切断されました",
+    "The split-screen save could not be read.": "画面分割のセーブを読み込めませんでした。",
+    "Player # kills": "プレイヤー#の撃破数",
+    "Player # deaths": "プレイヤー#の死亡数",
+    "Squad lost - mission restarted": "部隊全滅 - ミッションを再開",
+    "Teammate shared": "仲間が共有",
+    "Multiplayer": "マルチプレイ", "Play the campaign or Survival with a friend.": "友達とキャンペーンやサバイバルをプレイします。",
+    "Dump textures: On": "テクスチャ出力：オン", "Dump textures: Off": "テクスチャ出力：オフ",
+    "Saves each texture the game draws to the textures\\dump folder as a PNG, with an index.txt. Edit them, copy the folder to textures\\<any name>, then turn on HD textures to play with yours. Needs a GPU renderer, except for the HUD's art (hud-*.png), which every renderer draws.": "ゲームが描画する各テクスチャをPNGとしてtextures\\dumpフォルダに保存し、index.txtも作成します。編集してフォルダをtextures\\<任意の名前>にコピーし、HDテクスチャをオンにすると自作のテクスチャで遊べます。GPUレンダラーが必要です。HUDの画像（hud-*.png）はどのレンダラーでも描画されます。",
+    "Dumping textures requires DirectX 11, DirectX 12 or Vulkan": "テクスチャ出力にはDirectX 11、DirectX 12、Vulkanのいずれかが必要です",
+    "Strafing: Original": "横移動：オリジナル", "Strafing: Full speed": "横移動：フルスピード",
+    "Original: as on the PlayStation, pressing left or right while moving forward slows you to half speed. Full speed: you keep your forward speed at an angle. Strafing straight sideways and walking backwards stay at half speed.": "オリジナル：PlayStation版と同じく、前進中に左右を押すと速度が半分になります。フルスピード：斜め移動でも前進の速度を保ちます。真横への移動と後退は半分の速度のままです。",
+    "This replay was recorded on Windows and can only be played there.": "このリプレイはWindowsで録画されたため、Windowsでのみ再生できます。",
+    "Bullet speed: Original": "弾速：オリジナル", "Bullet speed: Fast": "弾速：高速", "Bullet speed: Instant": "弾速：即着弾",
+    "Map: Original": "マップ：オリジナル", "Map: Always": "マップ：常時", "Minimap: Off": "ミニマップ：オフ", "Minimap: On": "ミニマップ：オン",
+    "A square map in the top-left corner that turns with you, like a small pause map: under mist where you haven't been, unless you have the Auto Mapper or Map: Always. Pickup messages move down below it.":
+        "左上に、向きに合わせて回る四角いマップを表示します（小さなポーズマップのようなもの）。オートマッパーか「マップ：常時」がなければ、まだ行っていない場所は霧に覆われます。アイテム取得メッセージはその下に移ります。",
+    "Original: as on the PlayStation, the map (Pause > Mission, or the Auto Mapper key) is under mist that clears as you explore, and the level's Auto Mapper shows it all. Always: the whole level's map is there from the start.":
+        "オリジナル：PlayStation版と同じく、マップ（ポーズ > ミッション、またはオートマッパーキー）は霧に覆われ、探索するにつれて晴れていきます。ステージのオートマッパーを拾うと全体が表示されます。常時：最初からステージ全体のマップが表示されます。",
+    "Item timers: Off": "アイテムタイマー：オフ", "Item timers: On": "アイテムタイマー：オン",
+    "On: while acid boots, the shoulder lamp or night vision goggles are working, the HUD shows how long each has left, under Charge and Armor. Off: as on the PlayStation, nothing shows how long they last.":
+        "オン：耐酸ブーツ、ショルダーランプ、暗視ゴーグルの使用中、残り時間をチャージとアーマーの下に表示します。オフ：PlayStation版と同じく、残り時間は表示されません。",
+    "HUD backing: Original": "HUD背景：オリジナル", "HUD backing: Hidden": "HUD背景：非表示",
+    "Original: the health and ammo panels have their dark backing, as on the PlayStation. Hidden: only the numbers and bars are drawn, so you see the game behind them.":
+        "オリジナル：体力と弾薬のパネルにPlayStation版と同じ暗い背景が付きます。非表示：数字とバーだけを表示し、背後のゲーム画面が見えます。",
+    "Shot aim: Original": "照準：オリジナル", "Shot aim: Crosshair": "照準：画面中央",
+    "Original: as on the PlayStation, your rounds leave from below your eye, so at a distance they hit enemies' legs. Crosshair: they leave from eye height and fly through the middle of the screen, so they hit what you aim at. Off in online co-op.": "オリジナル：PlayStation版と同じく、弾は目の高さより下から発射されるため、遠くの敵には脚に当たります。画面中央：弾は目の高さから発射されて画面の中央を通るため、狙った場所に当たります。オンライン協力プレイではオフ。",
+    "How fast your own rounds fly. Original: as on the PlayStation. Fast: twice as fast. Instant: they hit at once. Range and damage stay the same; enemy shots, grenades and the flamethrower are unchanged. Off in online co-op.": "自分の弾の速さ。オリジナル：PlayStation版と同じ。高速：2倍の速さ。即着弾：撃った瞬間に命中。射程とダメージは変わらず、敵の弾、グレネード、火炎放射器もそのままです。オンライン協力プレイでは無効。",
+    "Death March": "デスマーチ", "Xenomania with no HUD: no health, ammo or tracker on screen, only your gun. Enemies move 1.5x faster.": "HUDなしのゼノマニア：体力・弾薬・トラッカーは表示されず、武器だけが見えます。敵の移動速度は1.5倍。",
+    "Normal game": "通常ゲーム", "Randomised": "ランダム", "The campaign as the original made it.": "オリジナルどおりのキャンペーン。",
+    "Enemies and items are shuffled: each new game gets its own layout. Every weapon is in the first level, and no Queens appear in normal levels.": "敵とアイテムがシャッフルされ、新しいゲームごとに配置が変わります。すべての武器は最初のレベルにあり、通常のレベルにクイーンは出ません。",
     # main menu
     "Continue": "つづける", "Continue from mission": "ミッションから再開", "with your saved equipment.": "（保存した装備で）",
     "Return to your current game.": "現在のゲームに戻ります。", "Resume Game": "ゲームに戻る", "Start": "はじめる",
@@ -126,7 +169,7 @@ UI = {
     "Not available": "使用不可", "Ammunition": "弾薬", "Clips": "マガジン",
     "Inspect this weapon and equip it if you own it.": "武器を確認し、持っていれば装備します。",
     "Check available batteries and use one on a nearby compatible panel.": "バッテリーを確認し、近くの対応パネルに使います。",
-    "Review mission objectives and the map if you have the Auto Mapper.": "ミッション目標と、オートマッパーがあれば地図を確認します。",
+    "Review mission objectives and the map.": "ミッション目標とマップを確認します。",
     "End the current session and return to the title screen.": "現在のゲームを終えてタイトル画面に戻ります。", "Return to the title screen.": "タイトル画面に戻ります。",
     "Open the confirmation to quit Alien Trilogy.": "Alien Trilogy を終了します。", "batteries available": "個のバッテリー", "Weapon not available": "その武器はありません",
     "You have not collected this weapon.": "この武器はまだ持っていません。",
@@ -155,8 +198,9 @@ UI = {
     "Adjust sound effects, music, and headphone audio.": "効果音、音楽、ヘッドホン音声を設定します。", "Set keyboard, mouse, and controller inputs.": "キーボード、マウス、コントローラーを設定します。",
     "Choose the default difficulty for a new campaign.": "新しいキャンペーンの難易度を選びます。", "Sway and bob tilts the camera from side to side with each step, as the original does. Bob only keeps the up and down bob. Off holds the camera still.": "横揺れと上下：オリジナルと同じく、歩くたびにカメラが左右に傾きます。上下のみ：上下の揺れだけを残します。オフ：カメラを固定します。",
     "Set the display mode, resolution, monitor, frame rate and brightness.": "画面モード、解像度、モニター、フレームレート、明るさを設定します。", "Set rendering, the graphics API, antialiasing and texture filtering.": "描画、グラフィックAPI、アンチエイリアス、テクスチャ補間を設定します。", "Modern Enhancements": "モダン機能", "Optional modern changes: field of view, crosshair, weapon switching, HD textures and more.": "任意の現代的な変更：視野角、照準、武器切り替え、HDテクスチャなど。",
-    "Read the credits for Alien Trilogy: Remastered and the original game.": "Alien Trilogy: Remastered とオリジナル版のクレジットを見ます。",
-    "Scroll to see the credits: Alien Trilogy: Remastered, then the original game.": "スクロールしてクレジットを見ます（Remastered、続いてオリジナル版）。",
+    "Visuals": "映像", "HUD": "HUD", "Gameplay": "ゲームプレイ", "Field of view, draw distance, the CRT filter, HD textures and level fades.": "視野角、描画距離、CRTフィルター、HDテクスチャ、レベルのフェード。", "Crosshair, damage flash, the HUD backing, item timers and the map.": "照準、被ダメージ時のフラッシュ、HUDの背景、アイテムタイマー、マップ。", "Running, strafing, weapon switching, reloads, saving and how your shots fly.": "走り、横移動、武器の切り替え、リロード、セーブ、弾の飛び方。",
+    "Read the credits for Alien Trilogy: Enhanced Version and the original game.": "Alien Trilogy: Enhanced Version とオリジナル版のクレジットを見ます。",
+    "Scroll to see the credits: Alien Trilogy: Enhanced Version, then the original game.": "スクロールしてクレジットを見ます（Enhanced Version、続いてオリジナル版）。",
     "Return to the main menu.": "メインメニューに戻ります。", "Return to the previous menu.": "前のメニューに戻ります。",
     "Difficulty stays locked for the current campaign.": "現在のキャンペーンでは難易度を変更できません。", "Difficulty is locked for this campaign.": "このキャンペーンの難易度は固定です。",
     "selected for the next mission": "を次のミッションに設定しました", "Select the easiest campaign difficulty.": "一番やさしい難易度を選びます。",
@@ -275,12 +319,15 @@ UI = {
     "Original: reloading early throws away the rounds left in the clip. Keep rounds: they stay, and the clip is topped up.": "オリジナル：早めにリロードするとマガジンの残弾は捨てられます。残弾を保持：残弾はそのままで、マガジンが補充されます。",
     "Original lowers the gun out of view and raises the next one, as the original. Fast swaps at once.": "「オリジナル」は銃を画面外に下げてから次の武器を上げます（オリジナルと同じ）。「高速」はすぐに切り替えます。",
     "Fade in as a level starts, and turn round in the lift as it fades out at the exit. Off loads at once.": "レベル開始時にフェードインし、出口ではエレベーターで振り向きながらフェードアウトします。オフはすぐに読み込みます。",
-    "Brightness": "明るさ", "# (original)": "#（オリジナル）",
+    "Brightness": "明るさ", "# (original)": "#（オリジナル）", "# (hidden)": "#（非表示）",
     "Contrast": "コントラスト",
     "Gamma": "ガンマ",
     "Highlights": "ハイライト",
     "Midtones": "中間調",
     "Shadows": "シャドウ",
+    "Rocket Man: On": "ロケットマン：オン", "Rocket Man: Off": "ロケットマン：オフ", "Chipmunk mode: On": "シマリスモード：オン", "Chipmunk mode: Off": "シマリスモード：オフ", "Exploding corpses: On": "爆発する死体：オン", "Exploding corpses: Off": "爆発する死体：オフ", "Rocket Man": "ロケットマン", "Chipmunk mode": "シマリスモード", "Exploding corpses": "爆発する死体", "Every gun fires grenades, using its own ammunition.": "すべての銃がそれぞれの弾薬でグレネードを発射する。", "Sound effects and voices play fast and squeaky.": "効果音と声が速く甲高くなる。", "Enemies blow up when they die. Stand well back.": "敵が死ぬと爆発する。距離を取れ。",
+    "Recoil overdrive: On": "反動オーバードライブ：オン", "Recoil overdrive: Off": "反動オーバードライブ：オフ", "Recoil overdrive": "反動オーバードライブ", "Knockback party: On": "ふっとばしパーティー：オン", "Knockback party: Off": "ふっとばしパーティー：オフ", "Knockback party": "ふっとばしパーティー", "Every shot shoves you backwards. The shotgun sends you flying.": "撃つたびに後ろへ押し戻される。ショットガンなら吹き飛ぶ。", "Anything you hit goes flying. Try it with Recoil overdrive.": "当てたものが吹き飛ぶ。反動オーバードライブと一緒にどうぞ。",
+    "No clipping: On": "壁抜け：オン", "No clipping: Off": "壁抜け：オフ", "No clipping": "壁抜け", "Walk through walls and closed doors.": "壁や閉じたドアを通り抜ける。",
     "HUD opacity": "HUDの不透明度",
     "OK": "OK",
     "Stretch or soften the difference between dark and light. 0 is the original.": "暗い部分と明るい部分の差を強めたり弱めたりします。0がオリジナルです。",
@@ -319,6 +366,7 @@ UI = {
     "Keep your current campaign.": "現在のキャンペーンを続けます。", "Restart this mission from its entrance.": "このミッションを最初からやり直します。",
     "Keep playing from your current position.": "今の場所からプレイを続けます。", "Close the game. Progress since your last save will be lost.": "ゲームを終了します。最後のセーブ以降の進行は失われます。",
     "Cancel and return to the previous screen.": "取り消して前の画面に戻ります。", "Close the map and return to the game.": "地図を閉じてゲームに戻ります。",
+    "Enter or the wheel: zoom in and out. Arrows: move the close-up, or turn the map. Escape: close the map.": "Enterまたはホイール：拡大・縮小。矢印キー：拡大表示の移動、または地図の回転。Esc：地図を閉じる。",
     # objectives
     "Eggs": "卵", "Facehuggers": "フェイスハガー", "Chestbursters": "チェストバスター", "Bambi aliens": "バンビ・エイリアン", "Warriors": "ウォーリアー",
     "Queen": "クイーン", "Ceiling aliens": "天井のエイリアン", "Colonists": "入植者", "Guards": "警備兵", "Soldiers": "兵士", "Synthetics": "シンセティック",
@@ -446,6 +494,7 @@ UI = {
     "Music": "音楽", "SFX": "効果音", "Quit": "終了", "Accept": "決定", "Delete": "削除", "NO": "いいえ", "YES": "はい", "None": "なし",
 }
 COUNTED = {
+    "Randomised: seed #": "ランダム：シード #",
     "NEXT WAVE IN #": "次のウェーブまで #", "WAVE #/#": "ウェーブ #/#", "ENEMIES #": "敵 #", "LIVES #": "残機 #", "SCORE #": "スコア #",
     "# WAVES, # LIVES": "#ウェーブ、残機#", "# LIVES LEFT": "残機 #", "XENOS LEFT #": "残りのゼノモーフ #", "CREW ID TAGS # / #": "乗員IDタグ # / #",
     "Section # Level #": "セクション# レベル#", "Section # - Level #": "セクション# - レベル#", "Section # Supply Drop #": "セクション# 補給ポイント#",
@@ -457,6 +506,7 @@ COUNTED = {
     "State saved to slot #": "スロット#にステートセーブしました", "State loaded from slot #": "スロット#からステートロードしました",
 }
 TITLES = {
+    "GAME TYPE": "ゲームタイプ",
     "OPTIONS": "オプション", "GRAPHICS": "グラフィック", "VOLUME": "音量", "CONTROLS": "操作設定", "CONTROLLER": "コントローラー",
     "CONTROLLER-BINDINGS": "ボタン配置", "DIFFICULTY": "難易度", "NEW-DIFFICULTY": "難易度", "SURVIVAL": "サバイバル", "COOP": "協力プレイ",
     "COOP-LOBBY": "ロビー", "COOP-PAUSE": "ポーズ", "COOP-SCORES": "スコア", "COOP-RESULTS": "結果", "STATS": "記録", "ACHIEVEMENTS": "実績",
@@ -726,7 +776,7 @@ def main():
             f"セクション{section}の補給ポイント{drop}「{LEVELS[name]}」を見つけてクリアする"
     entries.update(TITLES)
     entries.update(COUNTED)
-    lines = ["// Alien Trilogy: Remastered - Japanese language pack (written for this game; tools/build_japanese_pack.py).",
+    lines = ["// Alien Trilogy: Enhanced Version - Japanese language pack (written for this game; tools/build_japanese_pack.py).",
              "// Corrections welcome: edit this file, or the tables in tools/build_japanese_pack.py.",
              "@name 日本語", "@code ja", ""]
     for english, japanese in entries.items():

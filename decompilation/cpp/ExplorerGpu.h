@@ -15,6 +15,8 @@ public:
  void opaqueFan(const std::vector<unsigned>* texture,const ExplorerGpuVertex* vertices,unsigned count,bool fog);
  void triangle(const std::vector<unsigned>* texture,const std::array<ExplorerGpuVertex,3>&,bool fog=true,bool additive=false,bool translucent=false);
  void sprite(const std::vector<unsigned>& pixels,unsigned width,unsigned height,float left,float top,float scale,float z,bool flipped,float roll=0.0f,float originX=0.0f,float originY=0.0f);
+ void splitView(int view);   // split-screen: -1 the whole screen, 0 the top half, 1 the bottom (call begin() .. finish() for each; the bottom's finish shows the frame)
+ void spriteQuad(const std::vector<unsigned>& pixels,unsigned width,unsigned height,const std::array<float,8>& corners,float v0,float v1,float z,bool flipped);   // a band of rows v0..v1 (0-1) of a sprite, corners clockwise from top left
  void damageFlash(float amount);
  void setCrt(bool on);   // the CRT filter over this frame's world and HUD (ExplorerCrt.h)
  void setBrightness(float value);void setFogScale(float);void setGrade(const unsigned char* curve,bool on);   // Graphics > Brightness's tone curve, the world only   // the world's (not the HUD's) brightness curve exponent, 1 = as the original

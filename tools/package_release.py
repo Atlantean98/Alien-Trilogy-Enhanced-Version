@@ -8,7 +8,7 @@ Needs the Release build first:
     cmake --build decompilation/cpp/build-release --target recovered_level_explorer
 
 and Python 3.13 with Pillow, which the package carries (players install nothing). Writes
-Release/Alien_Trilogy_Remastered_v<version>/ and a zip of it. Fails if any game data, or this machine's user folder, ends up
+Release/Alien_Trilogy_Enhanced_Version_v<version>/ and a zip of it. Fails if any game data, or this machine's user folder, ends up
 in the package.
 """
 from pathlib import Path
@@ -25,7 +25,7 @@ import PIL
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "decompilation/cpp/build-release"
 VERSION = re.search(r'TRILOGY_VERSION_TEXT "([^"]+)"', (ROOT / "decompilation/cpp/ExplorerVersion.h").read_text()).group(1)
-NAME = f"Alien_Trilogy_Remastered_v{VERSION}"
+NAME = f"Alien_Trilogy_Enhanced_Version_v{VERSION}"
 OUT = ROOT / "Release" / NAME
 GAME = OUT / "game"
 PYTHON = Path(sys.base_prefix)
@@ -63,7 +63,7 @@ def main():
     (GAME / "decompilation/reports").mkdir(parents=True)
     # the importer and the level builders
     for rel in ("tools/import_pc_ps1.py", "tools/build_game_data.py", "tools/build_extermination_decks.py", "tools/stitch_maps.py",
-                "tools/package/package_import.py", "DemoWork/importer.py", "DemoWork/disc_input.py", "DemoWork/chd_reader.py",
+                "tools/package/package_import.py", "tools/package/update.py", "DemoWork/importer.py", "DemoWork/disc_input.py", "DemoWork/chd_reader.py",
                 "DemoWork/mdec.py", "DemoWork/supported_files.json", "DemoWork/third_party/libchdr-build/libchdr.dll",
                 "Xbox360/tools/trilogy_level.py",
                 "Xbox360/tools/make_survival_map.py", "Xbox360/tools/make_survival_lairs.py"):
@@ -106,7 +106,7 @@ def main():
     manifest = OUT / "launcher.manifest"
     manifest.write_text('''<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-<assemblyIdentity version="1.0.0.0" processorArchitecture="amd64" name="AlienTrilogyRemastered.Launcher" type="win32"/>
+<assemblyIdentity version="1.0.0.0" processorArchitecture="amd64" name="AlienTrilogyEnhancedVersion.Launcher" type="win32"/>
 <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security></trustInfo>
 <application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware></windowsSettings></application>
 <dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="amd64" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency>
@@ -123,22 +123,22 @@ def main():
 1 VERSIONINFO FILEVERSION {numbers[0]},{numbers[1]},{numbers[2]},{numbers[3]} PRODUCTVERSION {numbers[0]},{numbers[1]},{numbers[2]},{numbers[3]}
 BEGIN BLOCK "StringFileInfo" BEGIN BLOCK "040904b0" BEGIN
  VALUE "CompanyName", "Atlantean / NobleElite"
- VALUE "FileDescription", "Alien Trilogy: Remastered launcher"
+ VALUE "FileDescription", "Alien Trilogy: Enhanced Version launcher"
  VALUE "FileVersion", "{VERSION}"
- VALUE "ProductName", "Alien Trilogy: Remastered"
+ VALUE "ProductName", "Alien Trilogy: Enhanced Version"
  VALUE "ProductVersion", "{VERSION}"
  VALUE "LegalCopyright", "Copyright (c) 2026 Atlantean / NobleElite (MIT License)"
  VALUE "InternalName", "AlienTrilogyLauncher"
- VALUE "OriginalFilename", "Alien Trilogy Remastered.exe"
+ VALUE "OriginalFilename", "Alien Trilogy Enhanced Version.exe"
  VALUE "Comments", "Imports the player's own game disc and starts the game."
 END END BLOCK "VarFileInfo" BEGIN VALUE "Translation", 0x409, 1200 END END
 ''')
     subprocess.run([str(tc / "bin/llvm-rc.exe"), "/fo", "launcher.res", "launcher.rc"], cwd=OUT, check=True)
-    launcher = OUT / "Alien Trilogy Remastered.exe"
+    launcher = OUT / "Alien Trilogy Enhanced Version.exe"
     subprocess.run([str(tc / "bin/clang++.exe"), "-std=c++20", "-O2", "-municode", "-mwindows",
                     f"-ffile-prefix-map={ROOT}=.", f"-ffile-prefix-map={tc}=toolchain",
                     "-I", str(ROOT / "decompilation/cpp"), str(ROOT / "tools/package/launcher.cpp"), str(OUT / "launcher.res"),
-                    "-o", str(launcher), "-lcomctl32", "-lcomdlg32", "-lshell32", "-luser32", "-lgdi32"], check=True)
+                    "-o", str(launcher), "-lcomctl32", "-lcomdlg32", "-lshell32", "-luser32", "-lgdi32", "-luxtheme"], check=True)
     # linked like the game, against the C++ runtime DLLs beside it rather than one large static program: antivirus
     # machine-learning engines flagged the static launcher (a dropper-like shape) but never the game
     for dll in ("libc++.dll", "libunwind.dll"):
@@ -164,7 +164,7 @@ END END BLOCK "VarFileInfo" BEGIN VALUE "Translation", 0x409, 1200 END END
     }
     for f in sorted((ROOT / "DemoWork/third_party/llvm-licenses").glob("*")):
         notices[f"LLVM runtime: {f.stem} (Apache 2.0 with LLVM Exceptions)"] = f
-    text = ("THIRD-PARTY NOTICES\n===================\n\nAlien Trilogy: Remastered includes the following components. "
+    text = ("THIRD-PARTY NOTICES\n===================\n\nAlien Trilogy: Enhanced Version includes the following components. "
             "Their licenses follow.\n")
     for title, path in notices.items():
         if path and path.exists():

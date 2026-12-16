@@ -1,7 +1,166 @@
-// Alien Trilogy: Remastered - Italian language pack (written for this game; tools/build_italian_pack.py).
+// Alien Trilogy: Enhanced Version - Italian language pack (written for this game; tools/build_italian_pack.py).
 // Corrections welcome: edit this file, or the tables in tools/build_italian_pack.py.
 @name Italiano
 @code it
+
+Split-screen
+= Schermo condiviso
+
+Play the campaign or either Survival mode with a friend on this PC.
+= Gioca la campagna o una delle modalità Sopravvivenza con un amico su questo PC.
+
+All 35 missions in order, with a save of its own.
+= Tutte le 35 missioni in ordine, con un salvataggio a parte.
+
+New campaign
+= Nuova campagna
+
+Start the split-screen campaign from the first mission.
+= Inizia la campagna a schermo condiviso dalla prima missione.
+
+Return to main menu
+= Torna al menu principale
+
+Mission #.#.#
+= Missione #.#.#
+
+Keyboard and mouse
+= Tastiera e mouse
+
+Connect a controller
+= Collega un controller
+
+or keyboard and mouse
+= o tastiera e mouse
+
+PLAYER #
+= GIOCATORE #
+
+Connect a controller for player #.
+= Collega un controller per il giocatore #.
+
+Player #'s controller disconnected
+= Controller del giocatore # scollegato
+
+The split-screen save could not be read.
+= Impossibile leggere il salvataggio dello schermo condiviso.
+
+Player # kills
+= Uccisioni giocatore #
+
+Player # deaths
+= Morti giocatore #
+
+Squad lost - mission restarted
+= Squadra persa - missione ricominciata
+
+Teammate shared
+= Condiviso dal compagno
+
+Multiplayer
+= Multigiocatore
+
+Play the campaign or Survival with a friend.
+= Gioca la campagna o Sopravvivenza con un amico.
+
+Dump textures: On
+= Estrai texture: sì
+
+Dump textures: Off
+= Estrai texture: no
+
+Saves each texture the game draws to the textures\dump folder as a PNG, with an index.txt. Edit them, copy the folder to textures\<any name>, then turn on HD textures to play with yours. Needs a GPU renderer, except for the HUD's art (hud-*.png), which every renderer draws.
+= Salva ogni texture disegnata dal gioco come PNG nella cartella textures\dump, con un index.txt. Modificale, copia la cartella in textures\<nome a scelta> e attiva le texture HD per giocare con le tue. Richiede un renderer GPU. Tranne la grafica dell'HUD (hud-*.png), che ogni renderer disegna.
+
+Dumping textures requires DirectX 11, DirectX 12 or Vulkan
+= L'estrazione delle texture richiede DirectX 11, DirectX 12 o Vulkan
+
+Strafing: Original
+= Passo laterale: Originale
+
+Strafing: Full speed
+= Passo laterale: velocità piena
+
+Original: as on the PlayStation, pressing left or right while moving forward slows you to half speed. Full speed: you keep your forward speed at an angle. Strafing straight sideways and walking backwards stay at half speed.
+= Originale: come su PlayStation, premere sinistra o destra mentre avanzi ti rallenta a metà velocità. Velocità piena: mantieni la velocità in diagonale. Il passo laterale puro e la camminata all'indietro restano a metà velocità.
+
+This replay was recorded on Windows and can only be played there.
+= Questo replay è stato registrato su Windows e si può riprodurre solo lì.
+
+Bullet speed: Original
+= Velocità colpi: Originale
+
+Bullet speed: Fast
+= Velocità colpi: Veloce
+
+Bullet speed: Instant
+= Velocità colpi: Istantanea
+
+Map: Original
+= Mappa: Originale
+
+Map: Always
+= Mappa: Sempre
+
+Minimap: Off
+= Minimappa: No
+
+Minimap: On
+= Minimappa: Sì
+
+A square map in the top-left corner that turns with you, like a small pause map: under mist where you haven't been, unless you have the Auto Mapper or Map: Always. Pickup messages move down below it.
+= Una mappa quadrata in alto a sinistra che ruota con te, come una piccola mappa di pausa: sotto la nebbia dove non sei stato, a meno di avere l'Auto Mapper o Mappa: Sempre. I messaggi di raccolta scendono sotto di essa.
+
+Original: as on the PlayStation, the map (Pause > Mission, or the Auto Mapper key) is under mist that clears as you explore, and the level's Auto Mapper shows it all. Always: the whole level's map is there from the start.
+= Originale: come su PlayStation, la mappa (Pausa > Missione, o il tasto Auto Mapper) è coperta da una nebbia che si dirada mentre esplori, e l'Auto Mapper del livello la mostra tutta. Sempre: la mappa dell'intero livello c'è fin dall'inizio.
+
+Item timers: Off
+= Timer oggetti: No
+
+Item timers: On
+= Timer oggetti: Sì
+
+On: while acid boots, the shoulder lamp or night vision goggles are working, the HUD shows how long each has left, under Charge and Armor. Off: as on the PlayStation, nothing shows how long they last.
+= Sì: finché gli stivali antiacido, la lampada da spalla o il visore notturno funzionano, l'HUD mostra quanto tempo resta, sotto Carica e Armatura. No: come su PlayStation, la loro durata non viene mostrata.
+
+HUD backing: Original
+= Sfondo HUD: Originale
+
+HUD backing: Hidden
+= Sfondo HUD: Nascosto
+
+Original: the health and ammo panels have their dark backing, as on the PlayStation. Hidden: only the numbers and bars are drawn, so you see the game behind them.
+= Originale: i pannelli di salute e munizioni hanno lo sfondo scuro, come su PlayStation. Nascosto: vengono disegnati solo numeri e barre, così vedi il gioco dietro.
+
+Shot aim: Original
+= Mira: Originale
+
+Shot aim: Crosshair
+= Mira: Mirino
+
+Original: as on the PlayStation, your rounds leave from below your eye, so at a distance they hit enemies' legs. Crosshair: they leave from eye height and fly through the middle of the screen, so they hit what you aim at. Off in online co-op.
+= Originale: come su PlayStation, i colpi partono sotto i tuoi occhi e da lontano colpiscono i nemici alle gambe. Mirino: partono all'altezza degli occhi e passano per il centro dello schermo, quindi colpiscono ciò che miri. Disattivato nella cooperativa online.
+
+How fast your own rounds fly. Original: as on the PlayStation. Fast: twice as fast. Instant: they hit at once. Range and damage stay the same; enemy shots, grenades and the flamethrower are unchanged. Off in online co-op.
+= Quanto volano veloci i tuoi colpi. Originale: come su PlayStation. Veloce: il doppio più veloci. Istantanea: colpiscono subito. Gittata e danni restano uguali; colpi nemici, granate e lanciafiamme non cambiano. Disattivato nella cooperativa online.
+
+Death March
+= Marcia della morte
+
+Xenomania with no HUD: no health, ammo or tracker on screen, only your gun. Enemies move 1.5x faster.
+= Xenomania senza HUD: niente salute, munizioni o rilevatore a schermo, solo la tua arma. I nemici sono 1,5 volte più veloci.
+
+Normal game
+= Partita normale
+
+Randomised
+= Casuale
+
+The campaign as the original made it.
+= La campagna come l'ha creata l'originale.
+
+Enemies and items are shuffled: each new game gets its own layout. Every weapon is in the first level, and no Queens appear in normal levels.
+= Nemici e oggetti vengono mescolati: ogni nuova partita ha la sua disposizione. Tutte le armi sono nel primo livello e niente Regine nei livelli normali.
 
 Continue
 = Continua
@@ -546,8 +705,8 @@ Inspect this weapon and equip it if you own it.
 Check available batteries and use one on a nearby compatible panel.
 = Controlla le batterie e usane una su un pannello vicino.
 
-Review mission objectives and the map if you have the Auto Mapper.
-= Obiettivi della missione e mappa, se hai l'automappa.
+Review mission objectives and the map.
+= Rivedi gli obiettivi della missione e la mappa.
 
 End the current session and return to the title screen.
 = Termina la partita e torna alla schermata del titolo.
@@ -741,11 +900,29 @@ Modern Enhancements
 Optional modern changes: field of view, crosshair, weapon switching, HD textures and more.
 = Modifiche moderne facoltative: campo visivo, mirino, cambio arma, texture HD e altro.
 
-Read the credits for Alien Trilogy: Remastered and the original game.
-= Riconoscimenti di Alien Trilogy: Remastered e del gioco originale.
+Visuals
+= Grafica
 
-Scroll to see the credits: Alien Trilogy: Remastered, then the original game.
-= Scorri: Alien Trilogy: Remastered, poi l'originale.
+HUD
+= HUD
+
+Gameplay
+= Gameplay
+
+Field of view, draw distance, the CRT filter, HD textures and level fades.
+= Campo visivo, distanza visiva, filtro CRT, texture HD e dissolvenze dei livelli.
+
+Crosshair, damage flash, the HUD backing, item timers and the map.
+= Mirino, lampo dei danni, sfondo dell'HUD, timer degli oggetti e mappa.
+
+Running, strafing, weapon switching, reloads, saving and how your shots fly.
+= Corsa, passo laterale, cambio arma, ricarica, salvataggio e traiettoria dei tuoi colpi.
+
+Read the credits for Alien Trilogy: Enhanced Version and the original game.
+= Riconoscimenti di Alien Trilogy: Enhanced Version e del gioco originale.
+
+Scroll to see the credits: Alien Trilogy: Enhanced Version, then the original game.
+= Scorri: Alien Trilogy: Enhanced Version, poi l'originale.
 
 Return to the main menu.
 = Torna al menu principale.
@@ -1395,6 +1572,9 @@ Brightness
 # (original)
 = # (originale)
 
+# (hidden)
+= # (nascosto)
+
 Contrast
 = Contrasto
 
@@ -1409,6 +1589,78 @@ Midtones
 
 Shadows
 = Ombre
+
+Rocket Man: On
+= Rocket Man: Sì
+
+Rocket Man: Off
+= Rocket Man: No
+
+Chipmunk mode: On
+= Modalità scoiattolo: Sì
+
+Chipmunk mode: Off
+= Modalità scoiattolo: No
+
+Exploding corpses: On
+= Cadaveri esplosivi: Sì
+
+Exploding corpses: Off
+= Cadaveri esplosivi: No
+
+Rocket Man
+= Rocket Man
+
+Chipmunk mode
+= Modalità scoiattolo
+
+Exploding corpses
+= Cadaveri esplosivi
+
+Every gun fires grenades, using its own ammunition.
+= Ogni arma spara granate usando le proprie munizioni.
+
+Sound effects and voices play fast and squeaky.
+= Effetti sonori e voci diventano veloci e acuti.
+
+Enemies blow up when they die. Stand well back.
+= I nemici esplodono quando muoiono. Stai alla larga.
+
+Recoil overdrive: On
+= Rinculo estremo: Sì
+
+Recoil overdrive: Off
+= Rinculo estremo: No
+
+Recoil overdrive
+= Rinculo estremo
+
+Knockback party: On
+= Festa degli spintoni: Sì
+
+Knockback party: Off
+= Festa degli spintoni: No
+
+Knockback party
+= Festa degli spintoni
+
+Every shot shoves you backwards. The shotgun sends you flying.
+= Ogni colpo ti spinge indietro. Il fucile a pompa ti fa volare.
+
+Anything you hit goes flying. Try it with Recoil overdrive.
+= Tutto ciò che colpisci vola via. Provalo con Rinculo estremo.
+
+No clipping: On
+= Attraversa muri: Sì
+
+No clipping: Off
+= Attraversa muri: No
+
+No clipping
+= Attraversa muri
+
+Walk through walls and closed doors.
+= Attraversa muri e porte chiuse.
 
 HUD opacity
 = Opacità HUD
@@ -1586,6 +1838,9 @@ Cancel and return to the previous screen.
 
 Close the map and return to the game.
 = Chiudi la mappa e torna al gioco.
+
+Enter or the wheel: zoom in and out. Arrows: move the close-up, or turn the map. Escape: close the map.
+= Invio o la rotellina: ingrandisci e riduci. Frecce: sposta la vista ravvicinata o ruota la mappa. Esc: chiudi la mappa.
 
 Eggs
 = Uova
@@ -3060,6 +3315,9 @@ Find and complete Section 3 Supply Drop 1: Inorganics 1
 Find and complete Section 3 Supply Drop 2: Inorganics 2
 = Trova e completa la sezione 3, rifornimenti 2: Inorganici 2
 
+GAME TYPE
+= TIPO DI PARTITA
+
 OPTIONS
 = OPZIONI
 
@@ -3167,6 +3425,9 @@ STATE LOAD
 
 PROGRESS NOT SAVED
 = NON SALVATO
+
+Randomised: seed #
+= Casuale: seme #
 
 NEXT WAVE IN #
 = PROSSIMA ONDATA TRA #

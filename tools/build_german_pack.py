@@ -37,6 +37,49 @@ ARENAS = {"Colony Hive": "Kolonie-Nest", "Foundry Lair": "Gießerei-Nest", "Dere
 DIFFICULTIES = {"Acid Reign": "Säureherrschaft", "Raging Terror": "Rasender Terror", "Xenomania": "Xenomanie"}
 
 UI = {
+    "Split-screen": "Geteilter Bildschirm",
+    "Play the campaign or either Survival mode with a friend on this PC.": "Spiele die Kampagne oder einen der beiden Überleben-Modi mit einem Freund an diesem PC.",
+    "All 35 missions in order, with a save of its own.": "Alle 35 Missionen der Reihe nach, mit eigenem Spielstand.",
+    "New campaign": "Neue Kampagne",
+    "Start the split-screen campaign from the first mission.": "Starte die Geteilter-Bildschirm-Kampagne ab der ersten Mission.",
+    "Return to main menu": "Zurück zum Hauptmenü",
+    "Mission #.#.#": "Mission #.#.#",
+    "Keyboard and mouse": "Tastatur und Maus",
+    "Connect a controller": "Controller anschließen",
+    "or keyboard and mouse": "oder Tastatur und Maus",
+    "PLAYER #": "SPIELER #",
+    "Connect a controller for player #.": "Schließe einen Controller für Spieler # an.",
+    "Player #'s controller disconnected": "Controller von Spieler # getrennt",
+    "The split-screen save could not be read.": "Der Spielstand für den geteilten Bildschirm konnte nicht gelesen werden.",
+    "Player # kills": "Abschüsse Spieler #",
+    "Player # deaths": "Tode Spieler #",
+    "Squad lost - mission restarted": "Trupp verloren - Mission neu gestartet",
+    "Teammate shared": "Vom Teamkameraden geteilt",
+    "Multiplayer": "Mehrspieler", "Play the campaign or Survival with a friend.": "Spiele die Kampagne oder Überleben mit einem Freund.",
+    "Dump textures: On": "Texturen speichern: An", "Dump textures: Off": "Texturen speichern: Aus",
+    "Saves each texture the game draws to the textures\\dump folder as a PNG, with an index.txt. Edit them, copy the folder to textures\\<any name>, then turn on HD textures to play with yours. Needs a GPU renderer, except for the HUD's art (hud-*.png), which every renderer draws.": "Speichert jede Textur, die das Spiel zeichnet, als PNG im Ordner textures\\dump, mit einer index.txt. Bearbeite sie, kopiere den Ordner nach textures\\<beliebiger Name> und schalte HD-Texturen ein, um mit deinen zu spielen. Braucht einen GPU-Renderer. Außer für die HUD-Grafiken (hud-*.png), die jeder Renderer zeichnet.",
+    "Dumping textures requires DirectX 11, DirectX 12 or Vulkan": "Texturen speichern braucht DirectX 11, DirectX 12 oder Vulkan",
+    "Strafing: Original": "Seitwärts gehen: Original", "Strafing: Full speed": "Seitwärts gehen: Volles Tempo",
+    "Original: as on the PlayStation, pressing left or right while moving forward slows you to half speed. Full speed: you keep your forward speed at an angle. Strafing straight sideways and walking backwards stay at half speed.": "Original: wie auf der PlayStation; links oder rechts beim Vorwärtsgehen bremst dich auf halbes Tempo. Volles Tempo: du behältst dein Vorwärtstempo auch schräg. Reines Seitwärtsgehen und Rückwärtsgehen bleiben bei halbem Tempo.",
+    "This replay was recorded on Windows and can only be played there.": "Diese Wiederholung wurde unter Windows aufgenommen und kann nur dort abgespielt werden.",
+    "Bullet speed: Original": "Schussgeschwindigkeit: Original", "Bullet speed: Fast": "Schussgeschwindigkeit: Schnell", "Bullet speed: Instant": "Schussgeschwindigkeit: Sofort",
+    "Map: Original": "Karte: Original", "Map: Always": "Karte: Immer", "Minimap: Off": "Minikarte: Aus", "Minimap: On": "Minikarte: An",
+    "A square map in the top-left corner that turns with you, like a small pause map: under mist where you haven't been, unless you have the Auto Mapper or Map: Always. Pickup messages move down below it.":
+        "Eine quadratische Karte oben links, die sich mit dir dreht, wie eine kleine Pausenkarte: unter Nebel, wo du noch nicht warst, außer mit dem Auto-Mapper oder Karte: Immer. Meldungen beim Aufheben rücken darunter.",
+    "Original: as on the PlayStation, the map (Pause > Mission, or the Auto Mapper key) is under mist that clears as you explore, and the level's Auto Mapper shows it all. Always: the whole level's map is there from the start.":
+        "Original: Wie auf der PlayStation liegt die Karte (Pause > Mission oder die Auto-Mapper-Taste) unter Nebel, der sich beim Erkunden lichtet, und der Auto-Mapper des Levels zeigt sie ganz. Immer: Die Karte des ganzen Levels ist von Anfang an da.",
+    "Item timers: Off": "Gegenstand-Timer: Aus", "Item timers: On": "Gegenstand-Timer: An",
+    "On: while acid boots, the shoulder lamp or night vision goggles are working, the HUD shows how long each has left, under Charge and Armor. Off: as on the PlayStation, nothing shows how long they last.":
+        "An: Solange Säurestiefel, Schulterlampe oder Nachtsichtgerät wirken, zeigt das HUD unter Ladung und Panzerung, wie lange sie noch halten. Aus: Wie auf der PlayStation wird nicht angezeigt, wie lange sie halten.",
+    "HUD backing: Original": "Statusfelder: Original", "HUD backing: Hidden": "Statusfelder: Ausgeblendet",
+    "Original: the health and ammo panels have their dark backing, as on the PlayStation. Hidden: only the numbers and bars are drawn, so you see the game behind them.":
+        "Original: Die Gesundheits- und Munitionsanzeigen haben ihren dunklen Hintergrund wie auf der PlayStation. Ausgeblendet: Nur Zahlen und Balken werden gezeichnet, sodass du das Spiel dahinter siehst.",
+    "Shot aim: Original": "Zielen: Original", "Shot aim: Crosshair": "Zielen: Fadenkreuz",
+    "Original: as on the PlayStation, your rounds leave from below your eye, so at a distance they hit enemies' legs. Crosshair: they leave from eye height and fly through the middle of the screen, so they hit what you aim at. Off in online co-op.": "Original: wie auf der PlayStation; deine Schüsse starten unterhalb deiner Augen und treffen Gegner auf Entfernung an den Beinen. Fadenkreuz: sie starten auf Augenhöhe und fliegen durch die Bildmitte, treffen also, worauf du zielst. Im Online-Koop aus.",
+    "How fast your own rounds fly. Original: as on the PlayStation. Fast: twice as fast. Instant: they hit at once. Range and damage stay the same; enemy shots, grenades and the flamethrower are unchanged. Off in online co-op.": "Wie schnell deine eigenen Schüsse fliegen. Original: wie auf der PlayStation. Schnell: doppelt so schnell. Sofort: sie treffen sofort. Reichweite und Schaden bleiben gleich; gegnerische Schüsse, Granaten und der Flammenwerfer bleiben unverändert. Im Online-Koop aus.",
+    "Death March": "Todesmarsch", "Xenomania with no HUD: no health, ammo or tracker on screen, only your gun. Enemies move 1.5x faster.": "Xenomanie ohne HUD: keine Anzeige von Gesundheit, Munition oder Bewegungsmelder, nur deine Waffe. Gegner sind 1,5-mal so schnell.",
+    "Normal game": "Normales Spiel", "Randomised": "Zufallsspiel", "The campaign as the original made it.": "Die Kampagne, wie das Original sie gemacht hat.",
+    "Enemies and items are shuffled: each new game gets its own layout. Every weapon is in the first level, and no Queens appear in normal levels.": "Gegner und Gegenstände werden gemischt: Jedes neue Spiel hat seine eigene Verteilung. Alle Waffen liegen im ersten Level, und in normalen Levels gibt es keine Königinnen.",
     # main menu
     "Continue": "Fortsetzen", "Continue from mission": "Fortsetzen ab Mission", "with your saved equipment.": "mit gespeicherter Ausrüstung.",
     "Return to your current game.": "Zurück zum laufenden Spiel.", "Resume Game": "Spiel fortsetzen", "Start": "Starten",
@@ -127,7 +170,7 @@ UI = {
     "Not available": "Nicht verfügbar", "Ammunition": "Munition", "Clips": "Magazine",
     "Inspect this weapon and equip it if you own it.": "Waffe ansehen und ausrüsten, falls vorhanden.",
     "Check available batteries and use one on a nearby compatible panel.": "Batterien prüfen und eine an einem passenden Panel in der Nähe einsetzen.",
-    "Review mission objectives and the map if you have the Auto Mapper.": "Missionsziele ansehen – und die Karte, falls du den Auto-Mapper hast.",
+    "Review mission objectives and the map.": "Missionsziele und die Karte ansehen.",
     "End the current session and return to the title screen.": "Spiel beenden und zum Titelbildschirm zurückkehren.", "Return to the title screen.": "Zurück zum Titelbildschirm.",
     "Open the confirmation to quit Alien Trilogy.": "Alien Trilogy beenden.", "batteries available": "Batterien verfügbar", "Weapon not available": "Waffe nicht verfügbar",
     "You have not collected this weapon.": "Du hast diese Waffe noch nicht.",
@@ -156,8 +199,9 @@ UI = {
     "Adjust sound effects, music, and headphone audio.": "Soundeffekte, Musik und Kopfhörerklang einstellen.", "Set keyboard, mouse, and controller inputs.": "Tastatur, Maus und Controller belegen.",
     "Choose the default difficulty for a new campaign.": "Schwierigkeit für eine neue Kampagne wählen.", "Sway and bob tilts the camera from side to side with each step, as the original does. Bob only keeps the up and down bob. Off holds the camera still.": "Wackeln und Wippen neigt die Kamera bei jedem Schritt zur Seite, wie im Original. Nur Wippen behält das Auf und Ab. Aus hält die Kamera ruhig.",
     "Set the display mode, resolution, monitor, frame rate and brightness.": "Anzeigemodus, Auflösung, Monitor, Bildrate und Helligkeit einstellen.", "Set rendering, the graphics API, antialiasing and texture filtering.": "Rendering, Grafik-API, Kantenglättung und Texturfilter einstellen.", "Modern Enhancements": "Moderne Verbesserungen", "Optional modern changes: field of view, crosshair, weapon switching, HD textures and more.": "Optionale moderne Änderungen: Sichtfeld, Fadenkreuz, Waffenwechsel, HD-Texturen und mehr.",
-    "Read the credits for Alien Trilogy: Remastered and the original game.": "Die Mitwirkenden von Alien Trilogy: Remastered und des Originals.",
-    "Scroll to see the credits: Alien Trilogy: Remastered, then the original game.": "Blättern: erst Alien Trilogy: Remastered, dann das Original.",
+    "Visuals": "Grafik", "HUD": "HUD", "Gameplay": "Spielablauf", "Field of view, draw distance, the CRT filter, HD textures and level fades.": "Sichtfeld, Sichtweite, CRT-Filter, HD-Texturen und Level-Überblendungen.", "Crosshair, damage flash, the HUD backing, item timers and the map.": "Fadenkreuz, Schadensblitz, HUD-Hintergrund, Item-Timer und Karte.", "Running, strafing, weapon switching, reloads, saving and how your shots fly.": "Laufen, Seitwärtsgehen, Waffenwechsel, Nachladen, Speichern und wie deine Schüsse fliegen.",
+    "Read the credits for Alien Trilogy: Enhanced Version and the original game.": "Die Mitwirkenden von Alien Trilogy: Enhanced Version und des Originals.",
+    "Scroll to see the credits: Alien Trilogy: Enhanced Version, then the original game.": "Blättern: erst Alien Trilogy: Enhanced Version, dann das Original.",
     "Return to the main menu.": "Zurück zum Hauptmenü.", "Return to the previous menu.": "Zurück zum vorigen Menü.",
     "Difficulty stays locked for the current campaign.": "In der laufenden Kampagne bleibt die Schwierigkeit fest.", "Difficulty is locked for this campaign.": "Die Schwierigkeit dieser Kampagne ist gesperrt.",
     "selected for the next mission": "für die nächste Mission gewählt", "Select the easiest campaign difficulty.": "Den leichtesten Schwierigkeitsgrad wählen.",
@@ -277,12 +321,15 @@ UI = {
     "Original: reloading early throws away the rounds left in the clip. Keep rounds: they stay, and the clip is topped up.": "Original: Wer zu früh nachlädt, wirft die restlichen Patronen im Magazin weg. Patronen behalten: Sie bleiben, und das Magazin wird aufgefüllt.",
     "Original lowers the gun out of view and raises the next one, as the original. Fast swaps at once.": "„Original“ senkt die Waffe aus dem Bild und hebt die nächste, wie im Original. „Schnell“ wechselt sofort.",
     "Fade in as a level starts, and turn round in the lift as it fades out at the exit. Off loads at once.": "Zu Levelbeginn einblenden und sich am Ausgang im Aufzug umdrehen, während ausgeblendet wird. „Aus“ lädt sofort.",
-    "Brightness": "Helligkeit", "# (original)": "# (Original)",
+    "Brightness": "Helligkeit", "# (original)": "# (Original)", "# (hidden)": "# (versteckt)",
     "Contrast": "Kontrast",
     "Gamma": "Gamma",
     "Highlights": "Lichter",
     "Midtones": "Mitteltöne",
     "Shadows": "Schatten",
+    "Rocket Man: On": "Rocket Man: An", "Rocket Man: Off": "Rocket Man: Aus", "Chipmunk mode: On": "Streifenhörnchen-Modus: An", "Chipmunk mode: Off": "Streifenhörnchen-Modus: Aus", "Exploding corpses: On": "Explodierende Leichen: An", "Exploding corpses: Off": "Explodierende Leichen: Aus", "Rocket Man": "Rocket Man", "Chipmunk mode": "Streifenhörnchen-Modus", "Exploding corpses": "Explodierende Leichen", "Every gun fires grenades, using its own ammunition.": "Jede Waffe feuert Granaten und verbraucht dabei ihre eigene Munition.", "Sound effects and voices play fast and squeaky.": "Soundeffekte und Stimmen klingen schnell und piepsig.", "Enemies blow up when they die. Stand well back.": "Gegner explodieren, wenn sie sterben. Halte Abstand.",
+    "Recoil overdrive: On": "Rückstoß-Overdrive: An", "Recoil overdrive: Off": "Rückstoß-Overdrive: Aus", "Recoil overdrive": "Rückstoß-Overdrive", "Knockback party: On": "Rückstoß-Party: An", "Knockback party: Off": "Rückstoß-Party: Aus", "Knockback party": "Rückstoß-Party", "Every shot shoves you backwards. The shotgun sends you flying.": "Jeder Schuss stößt dich zurück. Die Schrotflinte schleudert dich durch den Raum.", "Anything you hit goes flying. Try it with Recoil overdrive.": "Alles, was du triffst, fliegt davon. Probier es mit Rückstoß-Overdrive.",
+    "No clipping: On": "Durch Wände gehen: An", "No clipping: Off": "Durch Wände gehen: Aus", "No clipping": "Durch Wände gehen", "Walk through walls and closed doors.": "Gehe durch Wände und geschlossene Türen.",
     "HUD opacity": "HUD-Deckkraft",
     "OK": "OK",
     "Stretch or soften the difference between dark and light. 0 is the original.": "Verstärkt oder mildert den Unterschied zwischen Dunkel und Hell. 0 ist das Original.",
@@ -321,6 +368,7 @@ UI = {
     "Keep your current campaign.": "Die laufende Kampagne behalten.", "Restart this mission from its entrance.": "Diese Mission von vorn beginnen.",
     "Keep playing from your current position.": "Von der aktuellen Position weiterspielen.", "Close the game. Progress since your last save will be lost.": "Spiel beenden. Fortschritt seit dem letzten Speichern geht verloren.",
     "Cancel and return to the previous screen.": "Abbrechen und zurück.", "Close the map and return to the game.": "Karte schließen und zurück ins Spiel.",
+    "Enter or the wheel: zoom in and out. Arrows: move the close-up, or turn the map. Escape: close the map.": "Eingabe oder Mausrad: hinein- und herauszoomen. Pfeiltasten: Nahansicht verschieben oder Karte drehen. Esc: Karte schließen.",
     # objectives
     "Eggs": "Eier", "Facehuggers": "Facehugger", "Chestbursters": "Chestburster", "Bambi aliens": "Bambi-Aliens", "Warriors": "Krieger", "Queen": "Königin",
     "Ceiling aliens": "Decken-Aliens", "Colonists": "Kolonisten", "Guards": "Wachen", "Soldiers": "Soldaten", "Synthetics": "Synthetiker", "Handlers": "Bändiger",
@@ -450,6 +498,7 @@ UI = {
 }
 UI.pop("Rumble when you are hurt: Strong folgt dem Schaden", None)
 COUNTED = {
+    "Randomised: seed #": "Zufallsspiel: Seed #",
     "NEXT WAVE IN #": "NÄCHSTE WELLE IN #", "WAVE #/#": "WELLE #/#", "ENEMIES #": "GEGNER #", "LIVES #": "LEBEN #", "SCORE #": "PUNKTE #",
     "# WAVES, # LIVES": "# WELLEN, # LEBEN", "# LIVES LEFT": "NOCH # LEBEN", "XENOS LEFT #": "XENOS ÜBRIG: #", "CREW ID TAGS # / #": "CREW-MARKEN # / #",
     "Section # Level #": "Abschnitt # Level #", "Section # - Level #": "Abschnitt # - Level #", "Section # Supply Drop #": "Abschnitt #, Nachschub #",
@@ -460,6 +509,7 @@ COUNTED = {
     "State saved to slot #": "Zustand in Platz # gespeichert", "State loaded from slot #": "Zustand aus Platz # geladen",
 }
 TITLES = {
+    "GAME TYPE": "SPIELART",
     "OPTIONS": "OPTIONEN", "GRAPHICS": "GRAFIK", "VOLUME": "LAUTSTÄRKE", "CONTROLS": "STEUERUNG", "CONTROLLER": "CONTROLLER",
     "CONTROLLER-BINDINGS": "TASTENBELEGUNG", "DIFFICULTY": "SCHWIERIGKEIT", "NEW-DIFFICULTY": "SCHWIERIGKEIT", "SURVIVAL": "ÜBERLEBEN", "COOP": "KOOP",
     "COOP-LOBBY": "LOBBY", "COOP-PAUSE": "PAUSE", "COOP-SCORES": "PUNKTE", "COOP-RESULTS": "ERGEBNIS", "STATS": "STATISTIK", "ACHIEVEMENTS": "ERFOLGE",
@@ -756,7 +806,7 @@ def main():
             f"Finde und schließe Abschnitt {section}, Nachschub {drop} ab: {LEVELS[name]}"
     entries.update(TITLES)
     entries.update(COUNTED)
-    lines = ["// Alien Trilogy: Remastered - German language pack (written for this game; tools/build_german_pack.py).",
+    lines = ["// Alien Trilogy: Enhanced Version - German language pack (written for this game; tools/build_german_pack.py).",
              "// Corrections welcome: edit this file, or the tables in tools/build_german_pack.py.",
              "@name Deutsch", "@code de", ""]
     for english, german in entries.items():

@@ -67,7 +67,7 @@ std::uint32_t collideProjectileWithMap(Mem m,unsigned p,const Service& f) {
 std::uint32_t createPlayerShot(Mem m,std::uint16_t speed,std::uint8_t kind,const Service& f,std::uint16_t priorStackYaw) {
     auto p=acquireProjectile(m);if(!p)return 0;
     auto pos=m.d(p),vel=m.d(p+4);m.b(p+0x20,0);m.b(p+0x1e,kind);
-    for(unsigned i=0;i<3;++i)m.w(pos+i*2,m.w(0xa0a20+i*2)-(i==1?0x60u:0u));
+    for(unsigned i=0;i<3;++i)m.w(pos+i*2,m.w(0xa0a20+i*2)-(i==1&&!playerShotsFromEye?0x60u:0u));
     auto read=[&](unsigned a){return Vec3s{static_cast<std::int16_t>(m.s(a)),static_cast<std::int16_t>(m.s(a+2)),static_cast<std::int16_t>(m.s(a+4))};};
     auto write=[&](unsigned a,const Vec3s& v){for(unsigned i=0;i<3;++i)m.w(a+i*2,v[i]);};
     std::array<std::int16_t,4096> sine;for(unsigned i=0;i<4096;++i)sine[i]=static_cast<std::int16_t>(m.s(0x9763c+i*2));
@@ -82,7 +82,7 @@ std::uint32_t createPlayerShot(Mem m,std::uint16_t speed,std::uint8_t kind,const
         write(vel,Vec3s{static_cast<std::int16_t>(kind==0?40:32),0,0});
         auto v=rotate(read(0xa0ba0),read(vel)),base=read(pos);
         for(unsigned i=0;i<3;++i)m.w(pos+i*2,static_cast<unsigned>(base[i])+v[i]);
-    } else if(kind==4){m.w(pos+2,m.w(pos+2)-0xa0u);m.b(p+0x1c,28);m.w(p+0x1a,160);yaw=0;}
+    } else if(kind==4){if(!playerShotsFromEye)m.w(pos+2,m.w(pos+2)-0xa0u);m.b(p+0x1c,28);m.w(p+0x1a,160);yaw=0;}
     else if(kind!=3){m.b(p+0x1c,20);m.w(p+0x1a,16);yaw=40;}
     m.b(p+0x1d,m.b(p+0x1c));
     Vec3s local{static_cast<std::int16_t>((0u-m.w(0xa0ba8))&4095),std::bit_cast<std::int16_t>(yaw),0};

@@ -9,6 +9,11 @@ std::uint32_t nextGameRandom(PlayerControlMemory); // 0x100ec
 inline bool reducedEnemyPain=false;
 // Options > Graphics > Bullet range (issue 40): scales the player's fog-edge hit limit by the draw distance. 1 = original.
 inline double playerHitRangeScale=1.0;
+// Modern Enhancements > Bullet speed (issue 65): 0 Original, 1 Fast (two steps a tick), 2 Instant (until it hits or expires).
+inline unsigned playerBulletSpeed=0;
+// Modern Enhancements > Shot aim (issue 70): Crosshair starts the player's rounds at eye height instead of 0x60 below it
+// (0xa0 more for the smartgun), so they fly through the middle of the screen.
+inline bool playerShotsFromEye=false;
 void resetProjectilePool(PlayerControlMemory); // 0x2a2bc
 std::uint32_t acquireProjectile(PlayerControlMemory); // 0x2a32c
 void releaseProjectile(PlayerControlMemory,std::uint32_t); // 0x2a2a4

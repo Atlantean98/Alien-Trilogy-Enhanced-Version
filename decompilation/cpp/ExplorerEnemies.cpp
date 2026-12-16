@@ -847,6 +847,19 @@ void ExplorerEnemies::blast(unsigned p,unsigned cell){
     }
     explosiveDamage=wasExplosive;
 }
+void ExplorerEnemies::knockAway(unsigned e){   // Knockback party: thrown straight away from you, 160 the first tick and 20 less each tick after (about 720 in all)
+ const double dx=m.s(e)-m.s(0xa0a48),dz=m.s(e+4)-m.s(0xa0a4c),length=std::max(1.0,std::hypot(dx,dz));knocked[e]={float(dx/length),float(dz/length),160};
+}
+void ExplorerEnemies::kill(unsigned e){m.w(e+0x58,0);enterEntityDeath(m,e,services);}
+void ExplorerEnemies::slideKnocked(){   // moves each thrown enemy with the original's own step (0x31950): its walls, and its rule that only the living (states below 7) mark and clear squares
+ for(auto it=knocked.begin();it!=knocked.end();){
+    auto& [e,k]=*it;const auto kind=m.b(e+0x74);if(!knockbackParty||k.speed<=0||kind<2||kind>14){it=knocked.erase(it);continue;}
+    const int x0=m.s(e),z0=m.s(e+4);const unsigned stepX=m.w(e+0x30),stepZ=m.w(e+0x34);
+    m.w(e+0x30,unsigned(int(std::lround(k.dx*k.speed))));m.w(e+0x34,unsigned(int(std::lround(k.dz*k.speed))));moveEnemy(m,e,services,true);m.w(e+0x30,stepX);m.w(e+0x34,stepZ);
+    if(std::hypot(double(m.s(e)-x0),double(m.s(e+4)-z0))<k.speed*.25){it=knocked.erase(it);continue;}   // a wall or a crowd stopped it
+    k.speed-=20;++it;
+ }
+}
 void ExplorerEnemies::flushChainBlasts(){
     for(const auto& [entity,cell]:pendingChainBlasts){
         if(explosion)explosion(m.s(entity),m.s(entity+2),m.s(entity+4));
@@ -980,6 +993,15 @@ void ExplorerEnemies::tickProjectiles(){
     };
  }
  updateProjectiles(m,0x351900,services,true,observe);
+ slideKnocked();
+ if(knockbackParty)for(size_t i=0;i<list.size();++i){   // Knockback party cheat: anything you hit is thrown away from you, and up
+    const auto e=list[i];const auto kind=m.b(e+0x74);if(kind<2||kind>14||m.s(e+0x58)>=hp[i])continue;knockAway(e);}
+ if(explodingCorpses){   // Exploding corpses cheat: anything that died since the last tick - shot, burnt or caught in a blast - blows up where it fell
+    for(bool more=true;more;){more=false;for(auto e:active())if(!corpseHealth.contains(e))corpseHealth[e]=m.s(e+0x58);
+        for(auto& [e,last]:corpseHealth){const auto kind=m.b(e+0x74);const int now=m.s(e+0x58);if(last>0&&now<=0&&kind>=2&&kind<=14){more=true;
+            if(explosion)explosion(m.s(e),m.s(e+2),m.s(e+4));const bool was=explosiveDamage;explosiveDamage=true;applyAreaBlast(m,e,m.d(e+0x78),services);explosiveDamage=was;}last=now;}}
+    std::erase_if(corpseHealth,[&](const auto& item){return item.second<=0;});
+ }else corpseHealth.clear();
  {std::set<unsigned> live;for(auto p=m.d(0x236300);p;p=m.d(p+36))live.insert(p);std::erase_if(playerRounds,[&](unsigned p){const unsigned kind=m.b(p+30);return !live.contains(p)||(kind!=0&&kind!=2&&kind!=4);});}
  std::erase_if(muzzleShots,[&](const auto& item){return m.b(item.first+30)!=5||m.b(item.first+28)+item.second.flight<64;});   // landed, gone or reused
  if(!survivalShotProjectiles.empty()){
@@ -1006,7 +1028,7 @@ bool ExplorerEnemies::fireWeapon(const Vec3s& position,int yaw,int pitch,unsigne
     m.w(0xa0ba8,-pitch);m.w(0xa0a52,yaw);m.w(0xa0a64,movement);
  auto before=m.w(ammunition[weapon]);auto write=[&](unsigned a,const Vec3s& v){for(unsigned i=0;i<3;++i)m.w(a+i*2,v[i]);};
  auto cell=[&](unsigned projectile){auto pos=m.d(projectile);int x=(m.s(pos)+m.w(0xa0c34))>>9,z=(m.s(pos+4)+m.w(0xa0c36))>>9;if(x<0||z<0||x>=m.w(0xa0c30)||z>=m.w(0xa0c32))return false;m.d(projectile+12,m.d(0xa0c40)+(z*m.w(0xa0c30)+x)*16);return true;};
- if(survivalSkullEnabled(survivalSkulls,RocketManSkull)){
+ if(rocketMan||survivalSkullEnabled(survivalSkulls,RocketManSkull)){
     if(!throwGrenade(position,yaw,pitch,true,movement,true))return false;
     if(!(m.b(0x94b9c)&32))m.w(ammunition[weapon],before-1);
  }else if(weapon==0)spawnPistolShot(m,services);else if(weapon==1)spawnShotgunShot(m,services);else if(weapon==2)spawnPulseBurst(m,services);
@@ -1061,7 +1083,7 @@ bool ExplorerEnemies::fireWeapon(const Vec3s& position,int yaw,int pitch,unsigne
 // Player constructors 0x2be10 (pulse grenade) and 0x2c160 (seismic charge).
 bool ExplorerEnemies::throwGrenade(const Vec3s& position,int yaw,int pitch,bool pulse,short movement,bool rocket){
  unsigned ammo=pulse?0xa0ac8:0xa0ad0;if(!health()||(!rocket&&!m.w(ammo)))return false;auto p=acquireProjectile(m);if(!p)return false;auto pos=m.d(p),vel=m.d(p+4);
- for(unsigned axis=0;axis<3;++axis)m.w(pos+axis*2,position[axis]+(axis==1?(pulse?640:512):0));auto velocity=rotateVector({short(pitch),0,0},{0,-24,short(std::min(int(movement)+(pulse?256:64),pulse?256:128))},sine);velocity=rotateVector({0,short(yaw),2048},velocity,sine);for(unsigned axis=0;axis<3;++axis)m.w(vel+axis*2,velocity[axis]);
+ for(unsigned axis=0;axis<3;++axis)m.w(pos+axis*2,position[axis]+(axis==1?(pulse?640:512):0));/* A/B 2026-12-15 (issue 69): the PlayStation (0x800260c8, 0x80026210) throws along its camera's built-in 48 tilt (0x8008d5f0), so a straight throw leaves at +6 upward and flies nearly flat; the port's view is level, so the tilt is added here */auto velocity=rotateVector({short(pitch-48),0,0},{0,-24,short(std::min(int(movement)+(pulse?256:64),pulse?256:128))},sine);velocity=rotateVector({0,short(yaw),2048},velocity,sine);for(unsigned axis=0;axis<3;++axis)m.w(vel+axis*2,velocity[axis]);
  m.d(p+8,m.d(pulse?0x236bf4:0x236bdc));m.w(p+16,0);m.w(p+18,pulse?(-yaw)&4095:0);m.w(p+20,0);m.w(p+24,pulse?16:8);m.w(p+26,320);m.b(p+28,pulse?48:64);m.b(p+29,0);m.b(p+30,pulse?12:19);m.b(p+32,0);
  int x=(m.s(pos)+m.w(0xa0c34))>>9,z=(m.s(pos+4)+m.w(0xa0c36))>>9;if(x<0||z<0||x>=m.w(0xa0c30)||z>=m.w(0xa0c32)){releaseProjectile(m,p);return false;}m.d(p+12,m.d(0xa0c40)+(z*m.w(0xa0c30)+x)*16);activateProjectile(m,p);if(!rocket){
      if(coopEmitted)coopEmitted(p);

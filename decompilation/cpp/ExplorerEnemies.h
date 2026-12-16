@@ -81,6 +81,11 @@ public:
     std::function<void(unsigned,unsigned)> sound;
     std::function<void(unsigned)> droppedItem,projectileAction,levelAction;
     unsigned survivalSkulls=0, ammoUsed=0, accurateShots=0;
+    bool rocketMan=false, explodingCorpses=false, knockbackParty=false;   // wacky cheats: grenades from every gun; enemies blow up when they die; hits throw enemies
+    std::map<unsigned,int> corpseHealth;   // Exploding corpses: each enemy's health at the last tick
+    struct Knock{float dx,dz;int speed;};std::map<unsigned,Knock> knocked;   // Knockback party: direction and speed
+    void knockAway(unsigned entity);void slideKnocked();
+    void kill(unsigned entity);   // straight into the original's death (0x30518), for tests
     unsigned flameKills{};
     unsigned shots{},hits{},kills{},movingTicks{},attackTicks{},decodedFrames{},unknownServices{},ledgeLeaps{},acidHits{},hatchLeaps{};
     std::map<unsigned,unsigned> effects;

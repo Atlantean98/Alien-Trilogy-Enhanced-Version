@@ -31,14 +31,31 @@ public:
     // Development: every frame of the selected weapon's animations (its animation table walked), decoded.
     std::vector<const ExplorerSprite*> weaponFrames();
     const ExplorerSprite& status();
+    /* HD textures (issue 72): HUD pieces a texture pack replaces. status() leaves them out and lists them here (where they sit on
+       the 320x240 HUD and the tint they take); the caller blends the image in at screen resolution with drawHdPiece. */
+    struct HdPiece {const std::vector<unsigned>* image{};unsigned imageWidth{},imageHeight{};int x{},y{};unsigned width{},height{};std::array<unsigned,3> tint{128,128,128};bool red{};};
+    std::vector<HdPiece> hdPieces;
+    // A pack's image for HUD art (w x h, 0xAARRGGBB, 0 = see-through), saved to the dump while Dump textures is on; null when none.
+    static const std::vector<unsigned>* hdImage(const std::vector<unsigned>& pixels,unsigned w,unsigned h,unsigned& imageWidth,unsigned& imageHeight);
+    // Blends a straight-alpha image into an 0xAARRGGBB (premultiplied) screen layer over the box left,top,w,h, area-sampled.
+    // tint multiplies (128 = as is); red draws its brightness in red, as the original's hurt HUD.
+    static unsigned drawHdPiece(unsigned* target,int width,int height,const std::vector<unsigned>& image,unsigned imageWidth,unsigned imageHeight,double left,double top,double w,double h,std::array<unsigned,3> tint={128,128,128},bool red=false);
     unsigned statusPixels{},statusAmmo{},statusHealth{},statusArmor{};unsigned ammo=99,reloadTicks=0;
     // Options > Reload: Keep rounds (issue 42): a reload tops the clip up instead of throwing the rest away; the rounds a
     // spare clip has left after that wait, opened, for the next reload (one per weapon; a new level starts them empty)
+    static inline bool backingHidden=false;   /* Modern Enhancements > HUD backing (issue 66): Hidden leaves out the panels' dark insides */
+    bool hudRed()const{return m.w(0xa0b30)!=0;}   /* 0x8009a0b8 running: the PlayStation draws the whole HUD red */
+    unsigned blinkTicks=0;
+    /* Item timers (issue 71): seconds left on acid boots 0xa0abc, the shoulder lamp 0xa0ad6 and night vision 0xa0ada (30 ticks a second); -1 when not running */
+    int itemSeconds(unsigned item)const{constexpr unsigned items[]={0xa0abc,0xa0ad6,0xa0ada};const unsigned v=item<3?m.w(items[item]):0;return v?int((v+29)/30):-1;}
+    unsigned statusLines=0;bool showItemTimers=false;   /* Modern Enhancements > Item timers */   /* Charge/Armour lines drawn under the health panel */   /* game ticks, for the low-health blink */
     bool keepRounds=false;std::array<unsigned short,5> opened{};
 private:
     trilogy::original::PlayerControlMemory m{};ExplorerChunks chunks;std::vector<unsigned char> palette;
     std::vector<unsigned char> statusIndices,statusPalette;ExplorerTextures statusArt;ExplorerSprite statusImage;
     std::array<ExplorerSprite,8> trackerFrames;
+    struct Piece {unsigned width{},height{};std::vector<unsigned> pixels;};std::map<unsigned,Piece> pieces;   /* status art decoded once a descriptor, untinted */
+    const Piece* piece(unsigned descriptor);bool hudDumped=false;
     std::filesystem::path assetRoot;unsigned selectedWeapon{},table=0x9ce14,mode{},group{},program{};
     std::vector<unsigned> soundCues;bool flameActive=false;unsigned flameHold=0,flameVolume=0,flameApplied=0;void captureSound();unsigned switchStage=0,switchOffset=0,previousSwitchOffset=0,pendingWeapon=0;   // flameHold/Volume/Applied: the PS1's channel 0 (0x8009a0dc), the flame's sound 11 held then faded
     unsigned ammoAddress()const;unsigned reserveAddress()const;std::map<unsigned,ExplorerSprite> cache;void animation(unsigned);

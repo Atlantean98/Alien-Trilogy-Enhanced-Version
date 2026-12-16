@@ -25,6 +25,7 @@ struct Sound{std::vector<float> samples;unsigned rate=11025,channels=1;};struct 
 namespace {
 // The PS1's SPU voice volume runs 0..16383; the port's .24 has always stood for an ordinary 4095.
 constexpr float Ps1Volume=.24f/4095;
+constexpr float TrackerLevel=6143;   /* the PlayStation plays the tracker at 4095; raised half again (about +3.5 dB) on request, 2026-12-16, as it was easy to lose under the game */
 // Music: the original's Music slider sets the CD input volume to value*10*163 (0x8003f7d4), so at 10 it is 16300 of
 // 32768 - about 0.497 of the disc's level, twice an ordinary 4095 effect (voices count double). Same scale as Ps1Volume.
 constexpr float MusicGain=16300.f/(2*4095)*.24f;   // music at 16300/32768 against an ordinary effect's 8190/32768: about 0.48
@@ -83,7 +84,7 @@ std::vector<std::shared_ptr<Sound>> ps1SoundBank(const std::filesystem::path& pa
 }
 }
 struct ExplorerAudio::Impl {
-    HANDLE event{};std::thread worker;std::atomic<bool> stop=false,deviceReady=false;std::atomic<unsigned> submitted=0,starved=0;std::atomic<long> deviceError=0;unsigned deviceFrames=0;std::filesystem::path statusPath;std::mutex mutex;unsigned trackNumber=0;bool paused=false,musicEnabled=true;float sfxVolume=1,musicVolume=1;bool moviePaused=false;bool headphones=false;float listenerX=0,listenerZ=0,listenerYaw=0;
+    HANDLE event{};std::thread worker;std::atomic<bool> stop=false,deviceReady=false;std::atomic<unsigned> submitted=0,starved=0;std::atomic<long> deviceError=0;unsigned deviceFrames=0;std::filesystem::path statusPath;std::mutex mutex;unsigned trackNumber=0;bool paused=false,musicEnabled=true;float sfxVolume=1,musicVolume=1;bool moviePaused=false;bool headphones=false;float pitch=1;   /* Chipmunk mode cheat: effects play this much faster and higher */float listenerX=0,listenerZ=0,listenerYaw=0;bool second=false;float secondX=0,secondZ=0,secondYaw=0;   /* split-screen: player 2 hears too (each sound from the nearer player) */
     std::vector<Voice> voices;std::vector<std::shared_ptr<Sound>> bank;std::map<std::string,std::shared_ptr<Sound>> cache;std::map<std::string,std::vector<std::shared_ptr<Sound>>> ps1Banks;std::shared_ptr<Sound> track;std::array<std::shared_ptr<Sound>,2> trackerSamples;unsigned missing{},trackerTailFrames{},ps1Weapons{},ps1Permanent{},ps1Level{};
     const std::vector<std::shared_ptr<Sound>>& loadPs1Bank(const std::filesystem::path& root,const std::string& relative){
         auto found=ps1Banks.find(relative);
@@ -100,7 +101,7 @@ struct ExplorerAudio::Impl {
             if(std::any_of(voices.begin(),voices.end(),[](const Voice& v){return v.tracker==22;}))return false;
             std::erase_if(voices,[](const Voice& v){return v.tracker==21;});
         }else if(std::any_of(voices.begin(),voices.end(),[](const Voice& v){return v.tracker!=0;}))return false;
-        voices.push_back({sample,0,4095*Ps1Volume*gain,false,0,slot});return true;
+        voices.push_back({sample,0,TrackerLevel*Ps1Volume*gain,false,0,slot});return true;
     }
     bool queueWeapon(unsigned slot,bool looping){
         if(paused||slot>=bank.size()||!bank[slot])return false;auto sample=bank[slot];
@@ -110,7 +111,7 @@ struct ExplorerAudio::Impl {
         std::erase_if(voices,[&](const Voice& voice){return voice.weapon&&(voice.loop||voice.sound==sample);});
         voices.push_back({sample,0,fixedLevel(slot)*Ps1Volume,looping,0,false,true});return true;
     }
-    bool queueMenu(unsigned event){if(event>1||bank.size()<2||!bank[event])return false;std::erase_if(voices,[](const Voice& v){return v.menu;});voices.push_back({bank[event],0,.24f,false,0,false,false,true});return true;}
+    bool queueMenu(unsigned event){if(event>1||bank.size()<2||!bank[event])return false;std::erase_if(voices,[&](const Voice& v){return v.menu&&(v.sound==bank[0]||v.sound==bank[1]);});voices.push_back({bank[event],0,.24f,false,0,false,false,true});return true;}
     void loadTrack(const std::filesystem::path& root,const std::string& code,int trackNumber){
         std::erase_if(voices,[](const Voice& v){return v.loop&&!v.weapon&&!v.ambient;});track.reset();
         auto& p=*this;
@@ -123,14 +124,14 @@ struct ExplorerAudio::Impl {
 
     if(std::filesystem::exists(musicPath)){auto data=explorerRead(musicPath);auto word=[&](size_t o){if(o+2>data.size())throw std::runtime_error("Truncated music WAV");return unsigned(data[o])|(unsigned(data[o+1])<<8);};auto dword=[&](size_t o){return word(o)|(word(o+2)<<16);};if(data.size()<12||std::string(data.begin(),data.begin()+4)!="RIFF"||std::string(data.begin()+8,data.begin()+12)!="WAVE")throw std::runtime_error("Music must be PCM WAV");unsigned rate=0,channels=0,bits=0;size_t begin=0,length=0;for(size_t o=12;o+8<=data.size();){auto n=dword(o+4);if(o+8ull+n>data.size())throw std::runtime_error("Truncated music chunk");std::string tag(data.begin()+o,data.begin()+o+4);if(tag=="fmt "){if(n<16||word(o+8)!=1)throw std::runtime_error("Only PCM music WAV is supported");channels=word(o+10);rate=dword(o+12);bits=word(o+22);}if(tag=="data"){begin=o+8;length=n;}o+=8+n+(n&1);}if(!rate||channels<1||channels>2||(bits!=8&&bits!=16)||!length||length%(channels*(bits/8)))throw std::runtime_error("Unsupported music WAV layout");p.track=std::make_shared<Sound>();p.track->rate=rate;p.track->channels=channels;for(size_t o=begin;o<begin+length;o+=bits/8)p.track->samples.push_back(bits==8?(int(data[o])-128)*256.f:float(static_cast<short>(word(o))));if(p.musicEnabled)p.voices.push_back({p.track,0,MusicGain,true});}
     }
-    void fill(short* out,unsigned count=BufferFrames){std::lock_guard lock(mutex);for(unsigned frame=0;frame<count;++frame){if(!paused&&trackerTailFrames)--trackerTailFrames;float mixed[2]{};for(auto& voice:voices){if((voice.movie&&moviePaused)||(paused&&!voice.menu&&!voice.movie))continue;auto& sound=*voice.sound;auto frames=sound.samples.size()/sound.channels;if(!frames)continue;if(voice.position>=frames){if(voice.loop)voice.position=std::fmod(voice.position,double(frames));else continue;}auto a=size_t(voice.position),b=std::min(a+1,frames-1);float t=float(voice.position-a);float pan=voice.pan,gain=voice.gain,front=1;if(voice.spatial){float dx=voice.x-listenerX,dz=voice.z-listenerZ,distance=std::hypot(dx,dz);pan=std::clamp(-(dx*std::cos(listenerYaw)+dz*std::sin(listenerYaw))/std::max(1.f,distance),-1.f,1.f);front=(-dx*std::sin(listenerYaw)+dz*std::cos(listenerYaw))/std::max(1.f,distance);gain=curveLevel(voice.curve,dx,dz)*Ps1Volume;}
+    void fill(short* out,unsigned count=BufferFrames){std::lock_guard lock(mutex);for(unsigned frame=0;frame<count;++frame){if(!paused&&trackerTailFrames)--trackerTailFrames;float mixed[2]{};for(auto& voice:voices){if((voice.movie&&moviePaused)||(paused&&!voice.menu&&!voice.movie))continue;auto& sound=*voice.sound;auto frames=sound.samples.size()/sound.channels;if(!frames)continue;if(voice.position>=frames){if(voice.loop)voice.position=std::fmod(voice.position,double(frames));else continue;}auto a=size_t(voice.position),b=std::min(a+1,frames-1);float t=float(voice.position-a);float pan=voice.pan,gain=voice.gain,front=1;if(voice.spatial){const bool nearer=second&&std::hypot(voice.x-secondX,voice.z-secondZ)<std::hypot(voice.x-listenerX,voice.z-listenerZ);const float lx=nearer?secondX:listenerX,lz=nearer?secondZ:listenerZ,yaw=nearer?secondYaw:listenerYaw;float dx=voice.x-lx,dz=voice.z-lz,distance=std::hypot(dx,dz);pan=std::clamp(-(dx*std::cos(yaw)+dz*std::sin(yaw))/std::max(1.f,distance),-1.f,1.f);front=(-dx*std::sin(yaw)+dz*std::cos(yaw))/std::max(1.f,distance);gain=curveLevel(voice.curve,dx,dz)*Ps1Volume;}
                 float mono=sound.samples[a*sound.channels]*(1-t)+sound.samples[b*sound.channels]*t;voice.history[voice.cursor]=mono;
                 for(unsigned c=0;c<2;++c){unsigned channel=std::min(c,sound.channels-1);float sample=sound.samples[a*sound.channels+channel]*(1-t)+sound.samples[b*sound.channels+channel]*t;
                     float ear=c==0?pan:-pan;
                     if(headphones&&voice.spatial&&sound.channels==1){unsigned delay=unsigned(std::max(0.f,ear)*26);sample=voice.history[(voice.cursor+32-delay)%32];float coefficient=1-.65f*std::max(0.f,ear)-.15f*std::max(0.f,-front);voice.filtered[c]+=coefficient*(sample-voice.filtered[c]);sample=voice.filtered[c];sample*=std::sqrt(std::max(0.f,1-ear))*.70710678f;}
                     else sample*=c==0?(pan>0?1-pan:1):(pan<0?1+pan:1);
                     mixed[c]+=sample*gain*((voice.movie||(voice.loop&&!voice.weapon&&!voice.ambient))?musicVolume:sfxVolume);
-                }voice.cursor=(voice.cursor+1)%32;voice.position+=double(sound.rate)/OutputRate;if(voice.tracker&&voice.position>=frames){if(voice.tracker==22)trackerTailFrames=std::max(1u,deviceFrames)+TrackerRestFrames;voice.tracker=0;}}
+                }voice.cursor=(voice.cursor+1)%32;voice.position+=double(sound.rate)/OutputRate*((voice.movie||(voice.loop&&!voice.weapon&&!voice.ambient))?1.f:pitch);if(voice.tracker&&voice.position>=frames){if(voice.tracker==22)trackerTailFrames=std::max(1u,deviceFrames)+TrackerRestFrames;voice.tracker=0;}}
             for(unsigned c=0;c<2;++c)out[frame*2+c]=static_cast<short>(std::tanh(mixed[c]/32768.f)*30000.f);}
         std::erase_if(voices,[](const Voice& v){return !v.loop&&v.position>=v.sound->samples.size()/v.sound->channels;});}
 };
@@ -316,6 +317,7 @@ unsigned ExplorerAudio::musicTrack()const{return impl->trackNumber;}
 void ExplorerAudio::soundtrack(const std::filesystem::path& root,const std::string& code,int track){std::lock_guard lock(impl->mutex);impl->loadTrack(root,code,track);}
 
 void ExplorerAudio::playMenu(unsigned event){std::lock_guard lock(impl->mutex);if(impl->deviceReady)impl->queueMenu(event);}
+void ExplorerAudio::menuSound(unsigned slot,bool on,float level){auto& p=*impl;std::lock_guard lock(p.mutex);if(!p.deviceReady||slot>=p.bank.size()||!p.bank[slot])return;auto sample=p.bank[slot];std::erase_if(p.voices,[&](const Voice& v){return v.menu&&v.sound==sample;});if(on)p.voices.push_back({sample,0,level*Ps1Volume,false,0,false,false,true});}
 
 void ExplorerAudio::ambient(unsigned source,unsigned slot,float gain,float pan,bool active,float x,float z,bool positional){auto& p=*impl;std::lock_guard lock(p.mutex);auto voice=std::find_if(p.voices.begin(),p.voices.end(),[&](const Voice& v){return v.ambient==source;});if(!active){if(voice!=p.voices.end())p.voices.erase(voice);return;}if(!p.deviceReady||slot>=p.bank.size()||!p.bank[slot])return;if(voice!=p.voices.end()){voice->gain=gain;voice->pan=pan;}else {unsigned count=0;auto quiet=p.voices.end();for(auto i=p.voices.begin();i!=p.voices.end();++i)if(i->ambient){++count;if(quiet==p.voices.end()||i->gain<quiet->gain)quiet=i;}if(count>=8){if(quiet->gain>=gain)return;*quiet={p.bank[slot],0,gain,true,pan,false,false,false,source};}else if(p.voices.size()<12)p.voices.push_back({p.bank[slot],0,gain,true,pan,false,false,false,source});}for(auto& v:p.voices)if(v.ambient==source){v.spatial=positional;v.x=x;v.z=z;}}
 
@@ -328,11 +330,15 @@ unsigned ExplorerAudio::ps1WeaponSamples()const{return impl->ps1Weapons;}
 unsigned ExplorerAudio::ps1PermanentSamples()const{return impl->ps1Permanent;}
 unsigned ExplorerAudio::ps1LevelSamples()const{return impl->ps1Level;}
 
+void ExplorerAudio::chipmunk(bool enabled){std::lock_guard lock(impl->mutex);impl->pitch=enabled?1.6f:1.f;}
+bool ExplorerAudio::chipmunk() const{std::lock_guard lock(impl->mutex);return impl->pitch!=1.f;}
 void ExplorerAudio::headphones(bool enabled){std::lock_guard lock(impl->mutex);if(impl->headphones==enabled)return;impl->headphones=enabled;for(auto& v:impl->voices){v.history.fill(0);v.filtered.fill(0);v.cursor=0;}}
 void ExplorerAudio::listener(float x,float z,float yaw){std::lock_guard lock(impl->mutex);impl->listenerX=x;impl->listenerZ=z;impl->listenerYaw=yaw;}
+std::array<float,2> ExplorerAudio::listenerPosition()const{std::lock_guard lock(impl->mutex);return {impl->listenerX,impl->listenerZ};}
+void ExplorerAudio::secondListener(bool on,float x,float z,float yaw){std::lock_guard lock(impl->mutex);impl->second=on;impl->secondX=x;impl->secondZ=z;impl->secondYaw=yaw;}
 // A placed sound: the PS1's curve for it (slot | Loud or Loudest picks one; otherwise the sound's own). Loud and loudest
 // sounds are heard from anywhere; an ordinary one is skipped beyond 8192, where the original's is 255 of 16383.
-void ExplorerAudio::playAt(unsigned slot,float x,float z){if(replayCue)replayCue({CueType::Positioned,slot,x,z});const unsigned flagged=slot&Loudest?3:slot&Loud?1:0;slot&=0xffff;const unsigned curve=flagged?flagged:defaultCurve(slot);const bool loud=curve!=0;auto& p=*impl;std::lock_guard lock(p.mutex);if(!p.deviceReady||p.paused||slot>=p.bank.size()||!p.bank[slot]||p.voices.size()>=16||(!loud&&std::hypot(x-p.listenerX,z-p.listenerZ)>8192))return;auto sample=p.bank[slot];unsigned same=0;for(auto& v:p.voices)if(v.sound==sample&&!v.loop){if(v.position<sample->rate*.025&&v.spatial&&std::hypot(v.x-x,v.z-z)<64)return;++same;}if(same>=2)return;Voice voice{sample,0,.24f};voice.spatial=true;voice.curve=curve;voice.x=x;voice.z=z;p.voices.push_back(std::move(voice));}
+void ExplorerAudio::playAt(unsigned slot,float x,float z){if(replayCue)replayCue({CueType::Positioned,slot,x,z});const unsigned flagged=slot&Loudest?3:slot&Loud?1:0;slot&=0xffff;const unsigned curve=flagged?flagged:defaultCurve(slot);const bool loud=curve!=0;auto& p=*impl;std::lock_guard lock(p.mutex);if(!p.deviceReady||p.paused||slot>=p.bank.size()||!p.bank[slot]||p.voices.size()>=16||(!loud&&std::hypot(x-p.listenerX,z-p.listenerZ)>8192&&(!p.second||std::hypot(x-p.secondX,z-p.secondZ)>8192)))return;auto sample=p.bank[slot];unsigned same=0;for(auto& v:p.voices)if(v.sound==sample&&!v.loop){if(v.position<sample->rate*.025&&v.spatial&&std::hypot(v.x-x,v.z-z)<64)return;++same;}if(same>=2)return;Voice voice{sample,0,.24f};voice.spatial=true;voice.curve=curve;voice.x=x;voice.z=z;p.voices.push_back(std::move(voice));}
 
 unsigned ExplorerAudio::validateSpatialMixer(){
  auto& p=*impl;auto signal=std::make_shared<Sound>();signal->rate=OutputRate;signal->samples.assign(2048,0);signal->samples[0]=16000;
@@ -342,6 +348,13 @@ unsigned ExplorerAudio::validateSpatialMixer(){
  {const auto ordinary=render(0,3000,0);loudVoice=true;const auto loud=render(0,3000,0),remote=render(0,20000,0);loudVoice=false;   // issue 29: explosions at the PS1's volume
   if(energy(loud,0)<energy(ordinary,0)*10||energy(remote,0)<=0||energy(remote,0)>energy(loud,0))throw std::runtime_error("Explosions are not played at the PS1's loud volume");}
  auto rotated=render(-1000,0,3.14159265f);if(energy(rotated,0)<=energy(rotated,1))throw std::runtime_error("Headphone listener rotation failed");auto closeSignal=render(0,100,0),distantSignal=render(0,4000,0);if(energy(closeSignal,0)<=energy(distantSignal,0))throw std::runtime_error("Spatial distance attenuation failed");auto front=render(0,1000,0),rear=render(0,-1000,0);if(front==rear)throw std::runtime_error("Headphone front/rear tone failed");auto local=render(0,0,0,false);for(unsigned i=0;i<512;++i)if(local[i*2]!=local[i*2+1])throw std::runtime_error("Local audio became spatial");auto chunked=render(-1000,0,0,true,7);if(chunked!=right)throw std::runtime_error("Spatial audio changed across buffer boundaries");
+ {   // split-screen: a sound beside player 2 (far from player 1) is as loud as one beside player 1, and from player 2's side
+  const auto alone=render(-1000,12000,0);
+  {std::lock_guard lock(p.mutex);p.second=true;p.secondX=0;p.secondZ=12000;p.secondYaw=0;}
+  auto heardBy2=[&](float x,float z){std::vector<short> out(1024);{std::lock_guard lock(p.mutex);p.voices.clear();p.listenerX=p.listenerZ=0;p.listenerYaw=0;Voice v{signal,0,.24f};v.spatial=true;v.x=x;v.z=z;p.voices.push_back(v);}p.fill(out.data(),512);return out;};
+  const auto beside2=heardBy2(-1000,12000),beside1=render(-1000,0,0);{std::lock_guard lock(p.mutex);p.second=false;}
+  if(std::abs(energy(beside2,0)-energy(beside1,0))>energy(beside1,0)*.01||std::abs(energy(beside2,1)-energy(beside1,1))>energy(beside1,1)*.01)throw std::runtime_error("Split-screen: a sound beside player 2 is not heard as beside player 1");
+  auto both=[&](const auto& out){return energy(out,0)+energy(out,1);};if(both(beside2)<=both(alone)*2)throw std::runtime_error("Split-screen: player 2's listener made no difference");}
  {std::lock_guard lock(p.mutex);p.paused=true;}std::array<short,512> quiet{};p.fill(quiet.data());for(auto v:quiet)if(v)throw std::runtime_error("Spatial audio ignored pause");{std::lock_guard lock(p.mutex);p.paused=false;p.sfxVolume=0;}p.fill(quiet.data());for(auto v:quiet)if(v)throw std::runtime_error("Spatial audio ignored mute");{std::lock_guard lock(p.mutex);p.voices.clear();p.sfxVolume=1;p.headphones=false;}
  // The original's levels (0x8003d5b4 / 0x8003d66c): weapons 6143, footsteps 2047, pickups 8191; ordinary 4095 close up and 255
  // far off, loud 12287 to 7167, loudest 16383 to 8703 - the octagonal distance counts half the shorter axis.

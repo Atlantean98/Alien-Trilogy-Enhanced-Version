@@ -41,10 +41,14 @@ std::wstring ExplorerMission::progress()const{
 
 bool ExplorerMission::tick(){if(remaining&&!briefing&&!complete){if(!--remaining){complete=true;return true;}}return false;}
 unsigned ExplorerMission::nextIndex()const{
- if(!eligible())return index;unsigned next=index+1;
+ if(!eligible())return index;
+ // A Randomised campaign walks its own order; the original's is the identity.
+ auto at=[&](unsigned position){return position<35&&order.size()==35?order[position]:position;};
+ unsigned position=index;if(order.size()==35)for(unsigned i=0;i<35;++i)if(order[i]==index)position=i;
+ unsigned next=position+1;
  // 0x14c98: scores below 85 skip an immediately following bonus stage.
- if(percent()<85)for(unsigned i=0;i<8;++i)if(next==m.w(0x95fa6+i*2)){++next;break;}
- return next;
+ if(percent()<85)for(unsigned i=0;i<8;++i)if(at(next)==m.w(0x95fa6+i*2)){++next;break;}
+ return at(next);
 }
 std::string ExplorerMission::nextCode()const{
  unsigned next=nextIndex();if(next==index)return sourceCode;if(next>=35)return {};unsigned resource=m.w(0x9d800+next*2),name=m.d(0x94cdc+resource*12);std::string path;for(unsigned j=0;j<100&&m.b(name+j);++j)path+=char(m.b(name+j));auto at=path.find("LEV");return at==std::string::npos?std::string():path.substr(at+3,3);

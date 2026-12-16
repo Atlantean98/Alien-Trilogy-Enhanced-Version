@@ -1,4 +1,4 @@
-# Alien Trilogy: Remastered — v{VERSION}
+# Alien Trilogy: Enhanced Version — v{VERSION}
 
 A native Windows PC port of *Alien Trilogy* (Probe Entertainment / Acclaim, 1996), rebuilt in C++ from the original game's
 logic, with modern renderers and controls, the full campaign and new modes.
@@ -33,9 +33,9 @@ dump of the disc, audio included.
 
 ## Installing
 
-1. **Extract the whole zip** to a normal folder you can write to, for example `Documents\Games\Alien Trilogy Remastered`.
+1. **Extract the whole zip** to a normal folder you can write to, for example `Documents\Games\Alien Trilogy Enhanced Version`.
    Don't run it from inside the zip, and avoid `Program Files`.
-2. Run **`Alien Trilogy Remastered.exe`** (the launcher).
+2. Run **`Alien Trilogy Enhanced Version.exe`** (the launcher).
 3. Click **SELECT DISC (.CUE/.CHD)** and choose your disc image's `.cue` or `.chd` file, or drag it onto the launcher window.
 4. Wait for the import to finish (usually under a minute). The launcher:
    - checks that the disc is the supported NTSC-U release
@@ -47,6 +47,15 @@ dump of the disc, audio included.
 
 **PLAY** stays locked until a disc has been imported. You only need to import once. The imported data is kept in
 `game\GameData` next to the launcher. **RE-IMPORT DISC** imports again.
+
+### Updates
+
+When the launcher starts, it asks the project's GitHub page whether there's a newer version. If there is, an
+**UPDATE TO v…** button appears (and **WHAT'S NEW** opens its release notes). Nothing downloads until you click it.
+The update is checked against GitHub's checksum, then installed in a **new folder beside this one**, never over it.
+Your imported disc, settings, saves, replays and screenshots are copied across, so there's nothing to import again.
+The new version then starts and asks whether to delete the old folder. To stop the check, untick **Check for
+updates** at the bottom of the launcher.
 
 ### Cinematics
 
@@ -61,7 +70,7 @@ report that the Windows version runs well through **Proton GE** on Linux and the
 
 1. Extract the zip to a normal folder.
 2. In Steam, choose **Games → Add a Non-Steam Game to My Library**, browse to the folder and add
-   **`Alien Trilogy Remastered.exe`** (the launcher).
+   **`Alien Trilogy Enhanced Version.exe`** (the launcher).
 3. Open the new entry's **Properties → Compatibility**, tick *Force the use of a specific Steam Play compatibility
    tool* and choose **Proton GE** (install it with [ProtonUp-Qt](https://davidotek.github.io/protonup-qt/) if it isn't
    listed).
@@ -137,7 +146,7 @@ To uninstall, delete the folder.
 ## Reporting a problem
 
 Report bugs and crashes on the project's GitHub page:
-**https://github.com/Atlantean98/Alien-Trilogy-Remastered/issues**
+**https://github.com/Atlantean98/Alien-Trilogy-Enhanced-Version/issues**
 
 The game keeps a log of every session, so you don't need to reproduce a problem to report it:
 
@@ -170,7 +179,7 @@ weak. Playtesting like this is how the balance between the player and the enemie
 
 ## Credits
 
-**Alien Trilogy: Remastered** was created by **Atlantean / NobleElite**: creative direction, game design, the new modes
+**Alien Trilogy: Enhanced Version** was created by **Atlantean / NobleElite**: creative direction, game design, the new modes
 (Survival, Queen's Revenge! and the Extermination campaign), the custom AI, split-screen and the level editor. AI tools
 (Claude and Codex) assisted with engine reconstruction, debugging and code generation, under Atlantean / NobleElite's
 direction, design, testing and tuning.

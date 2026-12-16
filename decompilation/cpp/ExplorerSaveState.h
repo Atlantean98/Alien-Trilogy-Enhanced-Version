@@ -15,7 +15,8 @@
 namespace explorer_state {
 
 constexpr unsigned Magic = 0x53535441;   // "ATSS"
-constexpr unsigned Version = 2;   // 2: 0.9.7 adds the player's fall/rise state
+constexpr unsigned Version = 3;   // 2: 0.9.7 adds the player's fall/rise state; 3: 0.9.8 adds Randomised, its seed and Nightmare after the difficulty
+constexpr bool readable(unsigned version) { return version == 2 || version == 3; }
 constexpr unsigned Slots = 3;
 constexpr unsigned Limit = 1u << 20;   // the most entries any one list may hold
 
@@ -60,10 +61,10 @@ inline std::wstring text(trilogy::coop::Reader& r) { const auto chars = r.list<w
 inline std::wstring label(const std::filesystem::path& file) {
     std::ifstream f(file, std::ios::binary);
     unsigned header[3]{};
-    if (!f.read(reinterpret_cast<char*>(header), sizeof header) || header[0] != Magic || header[1] != Version || header[2] > (1u << 26)) return {};
+    if (!f.read(reinterpret_cast<char*>(header), sizeof header) || header[0] != Magic || !readable(header[1]) || header[2] > (1u << 26)) return {};
     std::vector<unsigned char> blob(header[2]);
     if (!f.read(reinterpret_cast<char*>(blob.data()), blob.size())) return {};
-    try { trilogy::coop::Reader r{blob}; r.text(); r.text(); r.pod<unsigned>(); return text(r); } catch (const std::exception&) { return {}; }
+    try { trilogy::coop::Reader r{blob}; r.text(); r.text(); r.pod<unsigned>(); if (header[1] >= 3) { r.pod<unsigned>(); r.pod<std::uint32_t>(); r.pod<unsigned>(); r.pod<unsigned>(); } return text(r); } catch (const std::exception&) { return {}; }
 }
 
 }   // namespace explorer_state

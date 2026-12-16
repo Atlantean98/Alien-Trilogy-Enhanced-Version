@@ -1,4 +1,4 @@
-"""Offline PS1-only disc importer for Alien Trilogy Remastered Section 1."""
+"""Offline PS1-only disc importer for Alien Trilogy Enhanced Version Section 1."""
 from pathlib import Path
 import argparse
 import array

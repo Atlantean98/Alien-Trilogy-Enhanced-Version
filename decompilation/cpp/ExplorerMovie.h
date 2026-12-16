@@ -35,7 +35,8 @@ public:
   std::error_code error;const auto bytes=std::filesystem::file_size(video,error);
   for(size_t i=0;i<frames;++i)if(offsets[i]>offsets[i+1]||offsets[i+1]-offsets[i]>uint64_t(width)*height*4)return false;
   if(error||offsets.back()!=bytes)return false;
-  if(!decompressor&&!CreateDecompressor(CompressLzms,nullptr,&decompressor))return false;
+  if(!explorerUnderWine()&&!decompressor&&!CreateDecompressor(CompressLzms,nullptr,&decompressor))return false;
+  if(!decompressor)return false;   // Wine: its decompressor is a stub (ExplorerCompression.h); an old packed import isn't played there
   file.open(video,std::ios::binary);if(!file)return false;rgb.resize(size_t(width)*height*3);return true;
  }
  unsigned frameCount()const{return frames;}const std::vector<unsigned>& framePixels()const{return pixels;}bool isPacked()const{return !offsets.empty();}

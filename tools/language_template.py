@@ -86,7 +86,7 @@ def briefings():
 
 def main():
     OUT.parent.mkdir(exist_ok=True)
-    out = ["// Alien Trilogy: Remastered - language pack template (python tools/language_template.py).",
+    out = ["// Alien Trilogy: Enhanced Version - language pack template (python tools/language_template.py).",
            "// Copy to languages/<code>.txt, set @name and @code, and translate each line after its '='.",
            "// # stands for a number. \\n is a line break. Leave a line empty to keep the English.",
            "@name Your language", "@code xx", ""]

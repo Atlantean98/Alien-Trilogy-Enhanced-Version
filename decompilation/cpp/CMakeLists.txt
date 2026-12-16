@@ -5,7 +5,7 @@ project(TrilogyRecovered LANGUAGES CXX)
 string(LENGTH "${CMAKE_BINARY_DIR}" TRILOGY_BUILD_PATH_LENGTH)
 if(WIN32 AND TRILOGY_BUILD_PATH_LENGTH GREATER 100)
     message(WARNING "The build folder's path is ${TRILOGY_BUILD_PATH_LENGTH} characters long. If the build fails with a missing file, "
-                    "move the repository to a short folder such as C:/src/Alien-Trilogy-Remastered and configure again.")
+                    "move the repository to a short folder such as C:/src/Alien-Trilogy-Enhanced-Version and configure again.")
 endif()
 # Keep this machine's folders out of the binaries: source, build and toolchain paths that the compiler records
 # (debug info, lambda names, header asserts) are rewritten to short relative names.

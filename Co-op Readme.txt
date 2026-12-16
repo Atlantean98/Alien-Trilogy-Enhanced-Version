@@ -1,5 +1,5 @@
-Alien Trilogy: Remastered - online co-op
-========================================
+Alien Trilogy: Enhanced Version - online co-op
+==============================================
 
 Two players fight the same enemies through the full campaign, from the first
 mission to the end of Section 3, or team up in Survival (Classic Survival or

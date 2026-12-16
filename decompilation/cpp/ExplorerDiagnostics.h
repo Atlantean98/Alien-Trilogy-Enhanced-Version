@@ -175,7 +175,7 @@ inline void report(const std::string& why, EXCEPTION_POINTERS* pointers) {
     if (!active || InterlockedExchange(&crashing, 1)) return;
     auto path = folder / L"crash.txt";
     HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    std::string text = "Alien Trilogy: Remastered crash report\r\n======================================\r\n";
+    std::string text = "Alien Trilogy: Enhanced Version crash report\r\n======================================\r\n";
     text += "Version: " + std::string(TRILOGY_VERSION_TEXT) + "\r\nTime: " + stamp() + "\r\nWhat happened: " + why + "\r\n";
     CONTEXT context{};
     if (pointers && pointers->ExceptionRecord) {
@@ -286,7 +286,7 @@ inline void start(const std::filesystem::path& gameRoot, const std::wstring& com
     std::signal(SIGABRT, aborted);
     _set_invalid_parameter_handler(invalidParameter);
     _set_purecall_handler(purecall);
-    write(logFile, std::string("Alien Trilogy: Remastered v") + TRILOGY_VERSION_TEXT + " - session log\r\n" +
+    write(logFile, std::string("Alien Trilogy: Enhanced Version v") + TRILOGY_VERSION_TEXT + " - session log\r\n" +
                    "Started: " + std::to_string(t.wYear) + "-" + std::to_string(t.wMonth) + "-" + std::to_string(t.wDay) + " " + stamp() + "\r\n" +
                    "Command line: " + utf8(commandLine) + "\r\n" + systemSummary() + "\r\n");
     prune();

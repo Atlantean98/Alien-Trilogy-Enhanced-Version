@@ -45,6 +45,49 @@ DIFFICULTIES = {"Acid Reign": "Кислотное царство", "Raging Terro
 
 # ---- Interface ----------------------------------------------------------------------------------------------------
 UI = {
+    "Split-screen": "Разделённый экран",
+    "Play the campaign or either Survival mode with a friend on this PC.": "Пройдите кампанию или любой из режимов Выживания вместе с другом на этом ПК.",
+    "All 35 missions in order, with a save of its own.": "Все 35 миссий по порядку, с отдельным сохранением.",
+    "New campaign": "Новая кампания",
+    "Start the split-screen campaign from the first mission.": "Начать кампанию на разделённом экране с первой миссии.",
+    "Return to main menu": "Вернуться в главное меню",
+    "Mission #.#.#": "Миссия #.#.#",
+    "Keyboard and mouse": "Клавиатура и мышь",
+    "Connect a controller": "Подключите контроллер",
+    "or keyboard and mouse": "или клавиатура и мышь",
+    "PLAYER #": "ИГРОК #",
+    "Connect a controller for player #.": "Подключите контроллер для игрока #.",
+    "Player #'s controller disconnected": "Контроллер игрока # отключён",
+    "The split-screen save could not be read.": "Не удалось прочитать сохранение разделённого экрана.",
+    "Player # kills": "Убийства игрока #",
+    "Player # deaths": "Смерти игрока #",
+    "Squad lost - mission restarted": "Отряд погиб - миссия начата заново",
+    "Teammate shared": "Поделился напарник",
+    "Multiplayer": "Мультиплеер", "Play the campaign or Survival with a friend.": "Пройдите кампанию или Выживание вместе с другом.",
+    "Dump textures: On": "Сохранять текстуры: вкл", "Dump textures: Off": "Сохранять текстуры: выкл",
+    "Saves each texture the game draws to the textures\\dump folder as a PNG, with an index.txt. Edit them, copy the folder to textures\\<any name>, then turn on HD textures to play with yours. Needs a GPU renderer, except for the HUD's art (hud-*.png), which every renderer draws.": "Сохраняет каждую текстуру, которую рисует игра, в PNG в папку textures\\dump, вместе с index.txt. Отредактируйте их, скопируйте папку в textures\\<любое имя> и включите HD-текстуры, чтобы играть со своими. Нужен GPU-рендерер. Кроме графики HUD (hud-*.png): её рисует любой рендерер.",
+    "Dumping textures requires DirectX 11, DirectX 12 or Vulkan": "Для сохранения текстур нужен DirectX 11, DirectX 12 или Vulkan",
+    "Strafing: Original": "Шаг в сторону: как в оригинале", "Strafing: Full speed": "Шаг в сторону: полная скорость",
+    "Original: as on the PlayStation, pressing left or right while moving forward slows you to half speed. Full speed: you keep your forward speed at an angle. Strafing straight sideways and walking backwards stay at half speed.": "Как в оригинале: как на PlayStation, влево или вправо при движении вперёд снижает скорость вдвое. Полная скорость: по диагонали скорость сохраняется. Чистый шаг в сторону и ходьба назад остаются на половинной скорости.",
+    "This replay was recorded on Windows and can only be played there.": "Этот повтор записан в Windows, и воспроизвести его можно только там.",
+    "Bullet speed: Original": "Скорость пуль: как в оригинале", "Bullet speed: Fast": "Скорость пуль: быстрая", "Bullet speed: Instant": "Скорость пуль: мгновенная",
+    "Map: Original": "Карта: как в оригинале", "Map: Always": "Карта: всегда", "Minimap: Off": "Миникарта: выкл.", "Minimap: On": "Миникарта: вкл.",
+    "A square map in the top-left corner that turns with you, like a small pause map: under mist where you haven't been, unless you have the Auto Mapper or Map: Always. Pickup messages move down below it.":
+        "Квадратная карта в левом верхнем углу, которая поворачивается вместе с вами, как маленькая карта паузы: там, где вы ещё не были, туман, если нет автокартографа или «Карта: всегда». Сообщения о подборе сдвигаются под неё.",
+    "Original: as on the PlayStation, the map (Pause > Mission, or the Auto Mapper key) is under mist that clears as you explore, and the level's Auto Mapper shows it all. Always: the whole level's map is there from the start.":
+        "Как в оригинале: как на PlayStation, карта (Пауза > Задание или клавиша автокарты) скрыта туманом, который рассеивается по мере исследования, а автокартограф уровня показывает её целиком. Всегда: карта всего уровня доступна с самого начала.",
+    "Item timers: Off": "Таймеры предметов: выкл.", "Item timers: On": "Таймеры предметов: вкл.",
+    "On: while acid boots, the shoulder lamp or night vision goggles are working, the HUD shows how long each has left, under Charge and Armor. Off: as on the PlayStation, nothing shows how long they last.":
+        "Вкл.: пока работают кислотостойкие ботинки, наплечный фонарь или прибор ночного видения, HUD показывает под зарядом и бронёй, сколько им осталось. Выкл.: как на PlayStation, их время не показывается.",
+    "HUD backing: Original": "Фон HUD: как в оригинале", "HUD backing: Hidden": "Фон HUD: скрыт",
+    "Original: the health and ammo panels have their dark backing, as on the PlayStation. Hidden: only the numbers and bars are drawn, so you see the game behind them.":
+        "Как в оригинале: у панелей здоровья и патронов тёмный фон, как на PlayStation. Скрыт: рисуются только цифры и полоски, и за ними видна игра.",
+    "Shot aim: Original": "Прицел: как в оригинале", "Shot aim: Crosshair": "Прицел: по центру экрана",
+    "Original: as on the PlayStation, your rounds leave from below your eye, so at a distance they hit enemies' legs. Crosshair: they leave from eye height and fly through the middle of the screen, so they hit what you aim at. Off in online co-op.": "Как в оригинале: как на PlayStation, ваши пули вылетают ниже уровня глаз и издалека попадают врагам в ноги. По центру экрана: они вылетают на уровне глаз и летят через центр экрана, попадая туда, куда вы целитесь. Отключено в сетевом кооперативе.",
+    "How fast your own rounds fly. Original: as on the PlayStation. Fast: twice as fast. Instant: they hit at once. Range and damage stay the same; enemy shots, grenades and the flamethrower are unchanged. Off in online co-op.": "Как быстро летят ваши выстрелы. Как в оригинале: как на PlayStation. Быстрая: вдвое быстрее. Мгновенная: попадают сразу. Дальность и урон не меняются; выстрелы врагов, гранаты и огнемёт остаются прежними. Отключено в сетевом кооперативе.",
+    "Death March": "Марш смерти", "Xenomania with no HUD: no health, ammo or tracker on screen, only your gun. Enemies move 1.5x faster.": "Ксеномания без интерфейса: ни здоровья, ни патронов, ни детектора на экране, только оружие. Враги в 1,5 раза быстрее.",
+    "Normal game": "Обычная игра", "Randomised": "Случайная", "The campaign as the original made it.": "Кампания такой, какой её сделал оригинал.",
+    "Enemies and items are shuffled: each new game gets its own layout. Every weapon is in the first level, and no Queens appear in normal levels.": "Враги и предметы перемешаны: у каждой новой игры своя расстановка. Всё оружие лежит на первом уровне, а в обычных уровнях нет Королев.",
     # main menu and its descriptions
     "Continue": "Продолжить", "Continue from mission": "Продолжить с задания", "with your saved equipment.": "с сохранённым снаряжением.",
     "Return to your current game.": "Вернуться в текущую игру.", "Resume Game": "Продолжить игру", "Start": "Начать",
@@ -145,7 +188,7 @@ UI = {
     "Selected": "Выбрано", "Available": "Доступно", "Not available": "Недоступно", "Ammunition": "Боеприпасы", "Clips": "Обоймы",
     "Inspect this weapon and equip it if you own it.": "Осмотреть оружие и взять его, если оно у вас есть.",
     "Check available batteries and use one on a nearby compatible panel.": "Проверить батареи и вставить одну в ближайшую подходящую панель.",
-    "Review mission objectives and the map if you have the Auto Mapper.": "Цели задания и карта, если у вас есть автокарта.",
+    "Review mission objectives and the map.": "Просмотреть цели задания и карту.",
     "End the current session and return to the title screen.": "Завершить сеанс и вернуться на титульный экран.",
     "Return to the title screen.": "Вернуться на титульный экран.", "Open the confirmation to quit Alien Trilogy.": "Выйти из Alien Trilogy.",
     "batteries available": "батарей доступно", "Weapon not available": "Оружие недоступно",
@@ -177,8 +220,9 @@ UI = {
     "Set keyboard, mouse, and controller inputs.": "Клавиатура, мышь и геймпад.", "Choose the default difficulty for a new campaign.": "Сложность новой кампании.",
     "Sway and bob tilts the camera from side to side with each step, as the original does. Bob only keeps the up and down bob. Off holds the camera still.": "Крен и тряска наклоняют камеру из стороны в сторону с каждым шагом, как в оригинале. Только тряска оставляет движение вверх-вниз. Выкл. держит камеру неподвижной.",
     "Set the display mode, resolution, monitor, frame rate and brightness.": "Режим экрана, разрешение, монитор, частота кадров и яркость.", "Set rendering, the graphics API, antialiasing and texture filtering.": "Рендеринг, графический API, сглаживание и фильтрация текстур.", "Modern Enhancements": "Современные улучшения", "Optional modern changes: field of view, crosshair, weapon switching, HD textures and more.": "Необязательные современные изменения: поле зрения, прицел, смена оружия, HD-текстуры и другое.",
-    "Read the credits for Alien Trilogy: Remastered and the original game.": "Авторы Alien Trilogy: Remastered и оригинальной игры.",
-    "Scroll to see the credits: Alien Trilogy: Remastered, then the original game.": "Листайте: авторы Alien Trilogy: Remastered, затем оригинала.",
+    "Visuals": "Графика", "HUD": "HUD", "Gameplay": "Игровой процесс", "Field of view, draw distance, the CRT filter, HD textures and level fades.": "Поле зрения, дальность прорисовки, CRT-фильтр, HD-текстуры и затемнения уровней.", "Crosshair, damage flash, the HUD backing, item timers and the map.": "Прицел, вспышка урона, подложка HUD, таймеры предметов и карта.", "Running, strafing, weapon switching, reloads, saving and how your shots fly.": "Бег, стрейф, смена оружия, перезарядка, сохранения и полёт ваших выстрелов.",
+    "Read the credits for Alien Trilogy: Enhanced Version and the original game.": "Авторы Alien Trilogy: Enhanced Version и оригинальной игры.",
+    "Scroll to see the credits: Alien Trilogy: Enhanced Version, then the original game.": "Листайте: авторы Alien Trilogy: Enhanced Version, затем оригинала.",
     "Return to the main menu.": "Вернуться в главное меню.", "Return to the previous menu.": "Вернуться в предыдущее меню.",
     "Difficulty stays locked for the current campaign.": "В текущей кампании сложность не меняется.",
     "Difficulty is locked for this campaign.": "В этой кампании сложность заблокирована.",
@@ -259,6 +303,7 @@ UI = {
     "Close the game. Progress since your last save will be lost.": "Закрыть игру. Прогресс после последнего сохранения будет потерян.",
     "Cancel and return to the previous screen.": "Отмена и возврат на предыдущий экран.",
     "Close the map and return to the game.": "Закрыть карту и вернуться в игру.",
+    "Enter or the wheel: zoom in and out. Arrows: move the close-up, or turn the map. Escape: close the map.": "Enter или колесо: приблизить и отдалить. Стрелки: сдвинуть приближенную карту или повернуть карту. Esc: закрыть карту.",
     # mission objectives (pause screen)
     "Eggs": "Яйца", "Facehuggers": "Лицехваты", "Chestbursters": "Грудоломы", "Bambi aliens": "Чужие-бэмби", "Warriors": "Воины", "Queen": "Королева",
     "Ceiling aliens": "Чужие на потолке", "Colonists": "Колонисты", "Guards": "Охранники", "Soldiers": "Солдаты", "Synthetics": "Синтетики",
@@ -478,12 +523,15 @@ UI.update({
     "Original: reloading early throws away the rounds left in the clip. Keep rounds: they stay, and the clip is topped up.": "Как в оригинале: ранняя перезарядка выбрасывает оставшиеся в магазине патроны. Сохранять патроны: они остаются, а магазин дозаряжается.",
     "Original lowers the gun out of view and raises the next one, as the original. Fast swaps at once.": "«Как в оригинале» — оружие опускается из виду, затем поднимается следующее. «Быстрая» — сразу.",
     "Fade in as a level starts, and turn round in the lift as it fades out at the exit. Off loads at once.": "Плавное появление в начале уровня и разворот в лифте при затемнении на выходе. «Выкл» — загрузка сразу.",
-    "Brightness": "Яркость", "# (original)": "# (оригинал)",
+    "Brightness": "Яркость", "# (original)": "# (оригинал)", "# (hidden)": "# (скрыт)",
     "Contrast": "Контраст",
     "Gamma": "Гамма",
     "Highlights": "Света",
     "Midtones": "Полутона",
     "Shadows": "Тени",
+    "Rocket Man: On": "Ракетчик: Вкл", "Rocket Man: Off": "Ракетчик: Выкл", "Chipmunk mode: On": "Режим бурундука: Вкл", "Chipmunk mode: Off": "Режим бурундука: Выкл", "Exploding corpses: On": "Взрывающиеся трупы: Вкл", "Exploding corpses: Off": "Взрывающиеся трупы: Выкл", "Rocket Man": "Ракетчик", "Chipmunk mode": "Режим бурундука", "Exploding corpses": "Взрывающиеся трупы", "Every gun fires grenades, using its own ammunition.": "Любое оружие стреляет гранатами, расходуя свои патроны.", "Sound effects and voices play fast and squeaky.": "Звуки и голоса становятся быстрыми и писклявыми.", "Enemies blow up when they die. Stand well back.": "Враги взрываются при смерти. Держитесь подальше.",
+    "Recoil overdrive: On": "Бешеная отдача: Вкл", "Recoil overdrive: Off": "Бешеная отдача: Выкл", "Recoil overdrive": "Бешеная отдача", "Knockback party: On": "Вечеринка отбрасывания: Вкл", "Knockback party: Off": "Вечеринка отбрасывания: Выкл", "Knockback party": "Вечеринка отбрасывания", "Every shot shoves you backwards. The shotgun sends you flying.": "Каждый выстрел отбрасывает вас назад. Дробовик отправляет в полёт.", "Anything you hit goes flying. Try it with Recoil overdrive.": "Всё, во что вы попадаете, улетает. Попробуйте вместе с бешеной отдачей.",
+    "No clipping: On": "Сквозь стены: Вкл", "No clipping: Off": "Сквозь стены: Выкл", "No clipping": "Сквозь стены", "Walk through walls and closed doors.": "Проходите сквозь стены и закрытые двери.",
     "HUD opacity": "Прозрачность HUD",
     "OK": "OK",
     "Stretch or soften the difference between dark and light. 0 is the original.": "Усиливает или смягчает разницу между тёмным и светлым. 0 — как в оригинале.",
@@ -503,6 +551,7 @@ UI.update({
 
 # Lines with numbers in them (# stands for each number, in order).
 COUNTED = {
+    "Randomised: seed #": "Случайная: зерно #",
     "NEXT WAVE IN #": "СЛЕДУЮЩАЯ ВОЛНА ЧЕРЕЗ #", "WAVE #/#": "ВОЛНА #/#", "ENEMIES #": "ВРАГОВ #", "LIVES #": "ЖИЗНИ #",
     "SCORE #": "СЧЁТ #", "# WAVES, # LIVES": "# ВОЛН, # ЖИЗНЕЙ", "# LIVES LEFT": "ОСТАЛОСЬ ЖИЗНЕЙ: #", "XENOS LEFT #": "КСЕНОМОРФОВ ОСТАЛОСЬ: #",
     "CREW ID TAGS # / #": "ЖЕТОНЫ ЭКИПАЖА # / #", "Section # Level #": "Секция # уровень #", "Section # - Level #": "Секция # - уровень #",
@@ -511,11 +560,12 @@ COUNTED = {
     "Ammunition #   Clips #": "Боеприпасы #   Обоймы #", "# / #": "# / #", "#/# unlocked": "Получено #/#", "# points": "# очков",
     "Mission: #%": "Задание: #%", "Required: #%": "Нужно: #%", "Track #": "Дорожка #", "Wave #": "Волна #",
     "Extermination level # saved to slot #": "Уровень истребления # сохранён в ячейку #",
-    "Alien Trilogy: Remastered v#-beta": "Alien Trilogy: Remastered v#-beta",
+    "Alien Trilogy: Enhanced Version v#-beta": "Alien Trilogy: Enhanced Version v#-beta",
     "# degrees": "# градусов", "State saved to slot #": "Состояние сохранено в ячейку #", "State loaded from slot #": "Состояние загружено из ячейки #", "Slot #": "Ячейка #", "Slot # - Empty": "Ячейка # - пусто", "Slot # - Level #": "Ячейка # - уровень #",
 }
 # Page titles (the menu shows its page's name in capitals).
 TITLES = {
+    "GAME TYPE": "ТИП ИГРЫ",
     "OPTIONS": "НАСТРОЙКИ", "GRAPHICS": "ГРАФИКА", "VOLUME": "ГРОМКОСТЬ", "CONTROLS": "УПРАВЛЕНИЕ", "CONTROLLER": "ГЕЙМПАД",
     "CONTROLLER-BINDINGS": "КНОПКИ ГЕЙМПАДА", "DIFFICULTY": "СЛОЖНОСТЬ", "NEW-DIFFICULTY": "СЛОЖНОСТЬ", "SURVIVAL": "ВЫЖИВАНИЕ",
     "COOP": "КООПЕРАТИВ", "COOP-LOBBY": "ЛОББИ", "COOP-PAUSE": "ПАУЗА", "COOP-SCORES": "СЧЁТ", "COOP-RESULTS": "ИТОГИ",
@@ -833,7 +883,7 @@ def main():
         entries[english] = russian
     for english, russian in COUNTED.items():
         entries[english] = russian
-    lines = ["// Alien Trilogy: Remastered - Russian language pack (written for this game; tools/build_russian_pack.py).",
+    lines = ["// Alien Trilogy: Enhanced Version - Russian language pack (written for this game; tools/build_russian_pack.py).",
              "// Corrections welcome: edit this file, or the tables in tools/build_russian_pack.py.",
              "@name Русский", "@code ru", ""]
     for english, russian in entries.items():

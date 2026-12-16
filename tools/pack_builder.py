@@ -54,7 +54,7 @@ def write_pack(code, name, ui, levels, arenas, difficulties, counted, titles, br
         entries[f"Find and complete Section {section} Supply Drop {number}: {english}"] = drop.format(section=section, level=number, name=names[english])
     entries.update(titles)
     entries.update(counted)
-    lines = [f"// Alien Trilogy: Remastered - {comment} language pack (written for this game; tools/build_{comment.lower()}_pack.py).",
+    lines = [f"// Alien Trilogy: Enhanced Version - {comment} language pack (written for this game; tools/build_{comment.lower()}_pack.py).",
              f"// Corrections welcome: edit this file, or the tables in tools/build_{comment.lower()}_pack.py.", f"@name {name}", f"@code {code}", ""]
     for english, translated in entries.items():
         if translated:

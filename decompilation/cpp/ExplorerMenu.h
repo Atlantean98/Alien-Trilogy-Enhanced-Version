@@ -11,6 +11,11 @@
 #include "ExplorerPresentation.h"
 #include <array>
 #include <functional>
+// The title-screen pages: the main menu, Play Game and its Multiplayer page share the title art and layout.
+inline bool explorerTitlePage(const std::string& page){return page=="main"||page=="play"||page=="multiplayer";}
+// Main menu / Play Game layout (ExplorerMenu.cpp): rows under the title art, in three columns where one would be cramped.
+int menuReserve(bool controller);unsigned menuColumns(const std::string& page,int height,size_t count,bool controller);
+std::pair<int,int> menuRows(const std::string& page,int height,size_t count,bool controller);
 class ExplorerMenu {
 public:
  ExplorerAchievements achievements;
@@ -31,7 +36,7 @@ public:
  unsigned survivalSkulls=0,survivalRunIndex=0;
  std::vector<SurvivalRun> survivalRuns;
  std::filesystem::path survivalHistoryPath()const{return root/"survival_history.txt";}
- enum Command {None,Start,Resume,Load1,Load2,Load3,Save1,Save2,Save3,Display,Quit,Apply,Restart,Weapon0,Weapon1,Weapon2,Weapon3,Weapon4,NextMission,LoadPassword,CheatsChanged,UseBattery,CoopHost,CoopJoin,CoopStart,CoopReady,CoopLeave,CoopCopyInvite,CoopPasteInvite,CoopAdvance,MainMenu,SurvivalStart,ReplayWatch,ReplayScreenshots,QueensRevengeStart,IsolationStart,IsolationContinue,ExterminationSave1,ExterminationSave2,ExterminationSave3,ExterminationLoad1,ExterminationLoad2,ExterminationLoad3,StateSave1,StateSave2,StateSave3,StateLoad1,StateLoad2,StateLoad3};
+ enum Command {None,Start,Resume,Load1,Load2,Load3,Save1,Save2,Save3,Display,Quit,Apply,Restart,Weapon0,Weapon1,Weapon2,Weapon3,Weapon4,NextMission,LoadPassword,CheatsChanged,UseBattery,CoopHost,CoopJoin,CoopStart,CoopReady,CoopLeave,CoopCopyInvite,CoopPasteInvite,CoopAdvance,MainMenu,SurvivalStart,ReplayWatch,ReplayScreenshots,QueensRevengeStart,IsolationStart,IsolationContinue,ExterminationSave1,ExterminationSave2,ExterminationSave3,ExterminationLoad1,ExterminationLoad2,ExterminationLoad3,StateSave1,StateSave2,StateSave3,StateLoad1,StateLoad2,StateLoad3,SplitOpen,SplitContinue,SplitNew,SplitSurvival,SplitQueensRevenge};
  bool coopSession=false;bool coopHost=false,coopConnected=false,coopReady=false,coopFinished=false;unsigned coopDifficulty=1,coopMode=0;std::wstring coopStatus,coopScoreText;std::wstring coopAddress=L"127.0.0.1",coopPort=L"27871",coopInvitation;int coopEditing=-1;
  std::vector<ExplorerMonitor> monitors;std::string monitorDevice;void refreshMonitors(){monitors=explorerMonitors();}
  bool usingController=false,playstationPrompts=false;void drawPrompts(HDC dc,int width,int top,double scale,const std::vector<ExplorerPrompt>& prompts)const{explorerDrawPrompts(dc,originalFont,prompts,playstationPrompts,width,top,scale);}
@@ -48,7 +53,13 @@ public:
  void inputCharacter(wchar_t c);void bindController(unsigned button);
  void load(const std::filesystem::path&,const std::filesystem::path& settingsRoot={});
  void showResults(const std::array<unsigned,3>&,bool passed=true,unsigned required=0);bool resultsReady()const;
- void show(bool running);void pauseGame();void close(){open=false;}
+ // Split-screen (ExplorerSplitScreen.inc): the Survival page starts a split-screen run when it was opened from Split-screen;
+ // splitSession while one runs (its results and pause pages say main menu, not lobby); the players panel and the save line.
+ bool splitSurvival=false,splitSession=false;std::function<std::wstring()> splitPlayers,splitSaveLine;
+ void enterPage(const std::string& name){enter(name);}
+ mutable int lastDescriptionTop=0;   /* the description box's top as last drawn (it grows to fit the text) */
+ mutable unsigned lastColumns=1;   /* main menu / Play Game columns as last drawn (menuColumns) */
+ void show(bool running);void pauseGame();void close(){open=false;mapZoomed=false;}
  int soundEvent=-1;bool hover(int x,int y,int width,int height);
  Command key(unsigned key);Command click(int x,int y,int width,int height,bool dragging=false);
  // Rows whose value Left/Right steps through (drawn with an arrow either side; clicking an arrow steps it).
@@ -59,18 +70,20 @@ public:
  // The automap can be turned by dragging it (mapGrab on the button going down, mapDrag while it moves, mapDragging false
  // when it comes up); mapRotation is the turn in radians, mapBox where it was last drawn.
  bool mapGrab(int x,int y);void mapDrag(int x,int y);bool mapDragging=false;double mapRotation=0,mapDragAngle=0;
+ /* the Auto Mapper's close-up (issue 68, the original's 0x80042e9c): 28 squares across, centred on mapView, moved a square a frame by held directions */
+ bool mapZoomed=false;int mapViewX=0,mapViewZ=0;void zoomMap(bool in);bool mapScroll(int right,int down);
  void drawMap(HDC,RECT box,int height)const;mutable RECT mapBox{};
  void drawOriginalText(HDC dc,const std::wstring& text,int x,int y,double scale,unsigned color=0xffffff)const{originalFont.paragraph(dc,text,x,y,scale,color);}
  void persist()const;void defaults();
  std::wstring slot(unsigned)const;
  std::vector<std::wstring> labels()const{return rows();}
  bool performanceDisplay=false;unsigned crosshair=2;   // ExplorerCrosshair::Style: 0 off, 1 static, 2 reactive
- bool damageFlash=false;bool reloadKeepsRounds=false;bool bulletRangeMatchesDraw=false;unsigned brightness=5;unsigned hudOpacity=100;   // HUD opacity, 10..100 % (issue 49): the status panel, tracker and blips blended over the game; 100 = the original
+ bool damageFlash=false;bool reloadKeepsRounds=false;bool bulletRangeMatchesDraw=false;unsigned bulletSpeed=0;bool shotAimCrosshair=false;bool hudBackingHidden=false;bool itemTimers=false;bool mapAlways=false;bool minimap=false;   /* Modern Enhancements > Map (issue 68): Always shows the explored-rooms map without the Auto Mapper */   /* Modern Enhancements > Item timers (issue 71) */   /* Shot aim (issue 70): Original starts your rounds below the eye, as the PlayStation; Crosshair starts them at eye height */bool fullSpeedStrafe=true;   /* Strafing: Full speed (the default) keeps forward speed at an angle; Original drops to half, as the PS1 does - fine with its tank controls, sluggish with mouse look and two sticks */   /* Bullet speed (issue 65): 0 Original, 1 Fast, 2 Instant - the player's own rounds only */unsigned brightness=5;unsigned hudOpacity=100;   // HUD opacity, 0..100 % (0: hidden, for a hardcore run; the gun stays) (issue 49): the status panel, tracker and blips blended over the game; 100 = the original
  int contrast=0,gamma=0,highlights=0,midtones=0,shadows=0;   // Graphics > Brightness's page, -10..10 each (ExplorerColorGrade.h)
  bool pictureOpen()const{return open&&page=="picture";}   // the Brightness page: the game shows live behind its panel   // 1-9, 5 = the original
  // The world's brightness curve for a level, as the exponent of a gamma curve (out = in^e, 0..1): 5 is the original
  // (1); 9 lifts the shadows (0.7: near-black 0.05 -> 0.12, mid-grey 0.5 -> 0.62, white stays white); 1 darkens (1.25).
- static float brightnessScale(unsigned level){const int d=int(std::clamp(level,1u,9u))-5;return d<0?1.f-d*.0625f:1.f-d*.075f;}bool hdTextures=false;   // HD textures from a pack under textures/ (ExplorerHdTextures.h), off by default
+ static float brightnessScale(unsigned level){const int d=int(std::clamp(level,1u,9u))-5;return d<0?1.f-d*.0625f:1.f-d*.075f;}bool hdTextures=false,dumpTextures=false;   // HD textures from a pack under textures/ (ExplorerHdTextures.h), off by default
  bool progressSaved=false;   // saved since this mission's results came up (else Continue asks first)
  bool saveAnywhere=false;   // save states (Options; off by default): the solo campaign only
  bool stateAllowed=false;   // set when pausing: the game in play is the solo campaign
@@ -80,6 +93,7 @@ public:
  bool controllerEnabled=true,controllerInvert=false,vsync=false;unsigned controllerSensitivity=3,controllerDeadzone=18,frameLimit=60;
  enum DisplayMode : unsigned {Windowed, Borderless, Fullscreen};
  unsigned displayMode=Windowed;
+ bool startRandomised=false,startNightmare=false;   /* Nightmare: Xenomania with no HUD and faster enemies, picked on the new-game difficulty page */   /* the game type picked after the difficulty: Normal game or Randomised (enemies and pickups shuffled) */
  bool difficultyLocked=false;bool open=false,hasGame=false,invert=false,sway=false,headBob=false;unsigned difficulty=1,sensitivity=30,sfx=100,music=100,resolution=0,renderQuality=0,renderer=0,fov=70,aspect=0;
  // Slot 8 (Restart) is kept so older settings files still line up, but it is no longer shown or used: the mission is
  // restarted from the pause menu only. Controls rows skip it (bindingAt).
@@ -114,7 +128,7 @@ public:
  // (missionNote is all three together). missionScroll: the briefing's first line shown on the Mission page.
  std::wstring missionTitle,missionBriefing,missionProgress;int missionScroll=0,missionScrollMax=0;
  void scrollMission(int lines){missionScroll=std::clamp(missionScroll+lines,0,std::max(0,missionScrollMax));}
- std::wstring message,missionNote,passwordText,levelPassword;bool cheatsUnlocked=false,godMode=false,infiniteAmmo=false,noClip=false,giveWeapons=false;unsigned startLevel=0;std::array<unsigned,5> ammunition{},reserves{};std::array<bool,5> owned{};unsigned equipped{};unsigned batteries{};unsigned selection=0;std::string page="main";
+ std::wstring message,missionNote,passwordText,levelPassword;bool cheatsUnlocked=false,godMode=false,infiniteAmmo=false,noClip=false,giveWeapons=false,rocketMan=false,chipmunk=false,explodingCorpses=false,recoilOverdrive=false,knockbackParty=false;   /* the last five: wacky cheats (Cheats page) */unsigned startLevel=0;std::array<unsigned,5> ammunition{},reserves{};std::array<bool,5> owned{};unsigned equipped{};unsigned batteries{};unsigned selection=0;std::string page="main";
  unsigned mapWidth=0,mapHeight=0,mapPlayerX=0,mapPlayerZ=0;int mapPlayerYaw=0;bool mapAutoMapper=false;std::vector<unsigned char> mapCells;
  std::filesystem::path root,assets;
 private:

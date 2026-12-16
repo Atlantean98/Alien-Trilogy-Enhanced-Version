@@ -13,6 +13,9 @@ import sys
 import time
 import traceback
 
+# Raise this (and the launcher's ImportVersion) when a release changes what the import writes: an updated copy then asks
+# for the disc again instead of using the old import. Imports from before this line existed count as 1.
+IMPORT_VERSION = 1
 GAME = Path(__file__).resolve().parents[2]          # <package>/game
 sys.path.insert(0, str(GAME / "tools"))
 PROGRESS = GAME / "import_progress.txt"
@@ -96,7 +99,7 @@ def main():
 
         build_game_data.run = run
         build_game_data.main()
-        (GAME / "GameData" / "package-ready.txt").write_text("ready\n")
+        (GAME / "GameData" / "package-ready.txt").write_text(f"ready\nimport-version {IMPORT_VERSION}\n")
         progress(100, "Done")
         return 0
     except BaseException as error:   # noqa: BLE001 - every failure is reported to the launcher

@@ -14,7 +14,7 @@ public:
     bool start();void pause(bool);void volume(unsigned sfx,unsigned music);
     void ambient(unsigned source,unsigned slot,float gain,float pan,bool active,float x=0,float z=0,bool positional=false);
     void movie(const std::filesystem::path&);void movie(const std::vector<short>& stereo,unsigned rate);void stopMovie();void pauseMovie(bool);
-    void headphones(bool);void listener(float x,float z,float yaw);
+    void headphones(bool);void chipmunk(bool);bool chipmunk() const;void listener(float x,float z,float yaw);void secondListener(bool on,float x,float z,float yaw);std::array<float,2> listenerPosition()const;   // split-screen's player 2
     enum class CueType : unsigned {Centered,Positioned,Weapon,WeaponLoopGain};
     struct ReplayCue {CueType type;unsigned slot;float x,z;};
     std::function<void(const ReplayCue&)> replayCue;
@@ -23,6 +23,7 @@ public:
     void playAt(unsigned slot,float x,float z);
     unsigned validateSpatialMixer();unsigned validateMovieMixer(const std::filesystem::path&);unsigned validateMovieMixer(const std::vector<short>& stereo,unsigned rate);
     void playMenu(unsigned event);
+    void menuSound(unsigned slot,bool on,float level=16383);   // a sound heard while paused (the map's scroll); on again restarts it
     void playWeapon(unsigned slot,bool loop=false);
     void weaponLoopGain(float gain);   // the flame loop's level (1 full); 0 stops it
     float lastLoopGain=0;

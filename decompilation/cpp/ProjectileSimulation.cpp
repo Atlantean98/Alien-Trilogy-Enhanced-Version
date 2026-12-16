@@ -147,7 +147,11 @@ void updateProjectiles(Mem m,unsigned task,const Service& f,bool extendedPlayerR
             if(life<=0){if(kind==11||kind==12||kind==13||kind==19){blastMap(m,f,p);explosion(m,f,p);}recycle(m,f,p);p=next;continue;}
             m.b(p+0x1c,life);
             bool remove=false;
-            if(extendedPlayerRange&&(kind==0||kind==1||kind==2||kind==4)) {
+            // The player's rounds (and the flamethrower's kind 3) for one tick. Bullet speed (issue 65) runs it again for
+            // the same round within a tick: each extra step moves it by its own velocity, spends a tick of its life and
+            // checks walls, enemies and shot triggers, so range and damage by distance stay the original's.
+            auto playerRound=[&]{bool remove=false;
+                if(extendedPlayerRange&&(kind==0||kind==1||kind==2||kind==4)) {
                 // Optional host path: sweep player rounds in short segments,
                 // bypassing visibility masks without allowing shots through walls.
                 int end[3]={m.s(pos),m.s(pos+2),m.s(pos+4)},delta[3]={m.s(vel),m.s(vel+2),m.s(vel+4)};if(m.b(0x9e0a8))for(auto& d:delta)d*=2;
@@ -169,6 +173,22 @@ void updateProjectiles(Mem m,unsigned task,const Service& f,bool extendedPlayerR
                 }else if(collideProjectileWithEntities(m,p,f,extendedPlayerRange&&(kind==0||kind==1||kind==2||kind==4))) {
                     if(m.b(p+0x1e)==3){rewindProjectile(m,p);stop(m,p);}else remove=true;
                 }else effect(m,f,0x40db0,p);
+                }
+                return remove;};
+            if(kind<=4) {
+                remove=playerRound();
+                if(!remove&&playerBulletSpeed&&(kind==0||kind==1||kind==2||kind==4)) {
+                    const unsigned extra=playerBulletSpeed==1?1u:200u;
+                    for(unsigned n=0;n<extra&&!remove;++n) {
+                        int life=m.b(p+0x1c)-1;if(extendedPlayerRange&&life<2)life=2;   // Match draw distance keeps them alive (tickProjectiles)
+                        if(life<=0){remove=true;break;}
+                        m.b(p+0x1c,life);int step[3]={m.s(vel),m.s(vel+2),m.s(vel+4)};if(m.b(0x9e0a8))for(auto& d:step)d*=2;
+                        for(unsigned axis=0;axis<3;++axis)m.w(pos+axis*2,m.s(pos+axis*2)+step[axis]);
+                        const int cx=(m.s(pos)+m.w(0xa0c34))>>9,cz=(m.s(pos+4)+m.w(0xa0c36))>>9;
+                        if(cx<0||cz<0||cx>=m.w(0xa0c30)||cz>=m.w(0xa0c32)){remove=true;break;}
+                        m.d(p+12,m.d(0xa0c40)+(cz*m.w(0xa0c30)+cx)*16);remove=playerRound();
+                    }
+                }
             }else if(kind==5) {
                 if(collideProjectileWithMap(m,p,f)){impact(m,f,p);remove=true;}
                 else if(collideProjectileWithPlayer(m,p,f))remove=true;
