@@ -139,6 +139,9 @@ END END BLOCK "VarFileInfo" BEGIN VALUE "Translation", 0x409, 1200 END END
                     f"-ffile-prefix-map={ROOT}=.", f"-ffile-prefix-map={tc}=toolchain",
                     "-I", str(ROOT / "decompilation/cpp"), str(ROOT / "tools/package/launcher.cpp"), str(OUT / "launcher.res"),
                     "-o", str(launcher), "-lcomctl32", "-lcomdlg32", "-lshell32", "-luser32", "-lgdi32", "-luxtheme", "-lole32", "-luuid"], check=True)
+    # debug sections only, never --strip-all: a fully stripped launcher made Microsoft Defender's machine learning flag it
+    # (Wacatac.B!ml), and one with its debug sections drew two guesses on VirusTotal rather than one (2026-12-23)
+    subprocess.run([str(tc / "bin/llvm-strip.exe"), "--strip-debug", str(launcher)], check=True)
     # linked like the game, against the C++ runtime DLLs beside it rather than one large static program: antivirus
     # machine-learning engines flagged the static launcher (a dropper-like shape) but never the game
     for dll in ("libc++.dll", "libunwind.dll"):

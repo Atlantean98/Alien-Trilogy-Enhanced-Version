@@ -125,6 +125,9 @@ void openFolder(const fs::path& path) {
 bool checkUpdates() { return SendMessageW(updatesBox, BM_GETCHECK, 0, 0) == BST_CHECKED; }
 void saveRenderer() { std::ofstream(game / "launcher.cfg") << renderer() << "\nupdates " << (checkUpdates() ? 1 : 0) << "\n"; }
 unsigned loadRenderer() { unsigned i = 0; std::ifstream(game / "launcher.cfg") >> i; return i < 4 ? i : 0; }
+// The game writes its own Graphics API choice to launcher.cfg (Options > Display), so show that one, and start with it
+// next time. Every choice made here is saved at once, so the file always holds the latest.
+void syncRenderer() { if (rendererBox && loadRenderer() != renderer()) SendMessageW(rendererBox, CB_SETCURSEL, loadRenderer(), 0); }
 bool loadCheckUpdates() { auto text = read(game / "launcher.cfg"); return text.find("updates 0") == std::string::npos; }
 
 bool start(const fs::path& exe, const std::vector<std::wstring>& args, PROCESS_INFORMATION& info, const fs::path& log) {
@@ -341,9 +344,10 @@ void tick() {
         }
     }
     if (running.hProcess) {
+        syncRenderer();
         DWORD code = STILL_ACTIVE;
         if (GetExitCodeProcess(running.hProcess, &code) && code != STILL_ACTIVE) {
-            CloseHandle(running.hProcess); running = {};
+            CloseHandle(running.hProcess); running = {}; syncRenderer();
             controls(); ShowWindow(window, SW_RESTORE); SetForegroundWindow(window);
             if (code) {
                 const auto log = latestLog();
@@ -372,7 +376,7 @@ void layout() {
     MoveWindow(updateButton, 32, h - 90, 240, 40, TRUE);
     MoveWindow(notesButton, 284, h - 90, 140, 40, TRUE);
     MoveWindow(updatesBox, w - 32 - 190, h - 38, 190, 24, TRUE);
-    MoveWindow(dosButton, w - 32 - 300, h - 90, 300, 40, TRUE);
+    MoveWindow(dosButton, w - 32 - 376, h - 90, 376, 40, TRUE);
     InvalidateRect(window, nullptr, TRUE);
 }
 LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
@@ -406,6 +410,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_SIZE: layout(); return 0;
+    case WM_ACTIVATE: if (LOWORD(w) != WA_INACTIVE) syncRenderer(); break;   // the game may have been started without the launcher
     case WM_GETMINMAXINFO: reinterpret_cast<MINMAXINFO*>(l)->ptMinTrackSize = {880, 420}; return 0;
     case WM_COMMAND:
         if (HIWORD(w) == BN_CLICKED) {
