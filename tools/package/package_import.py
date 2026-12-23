@@ -8,6 +8,7 @@ import builtins
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -69,13 +70,99 @@ def watch(*args, **kwargs):
         progress(min(97, max(state["percent"], 86) + 3), "Building the Survival arenas and Extermination levels...")
 
 
+GENERATED = ("Isolation", "SURVIVAL", "SURVIVAL2", "SURVIVAL3")   # built from the disc by build_game_data, never shipped
+
+
+def write_ready(release):
+    """package-ready.txt: the launcher plays only with this. "release" names the version that last checked and built
+    GameData, so a copy updated (or unzipped over an older one) checks it once on its first start (refresh)."""
+    text = f"ready\nimport-version {IMPORT_VERSION}\n" + (f"release {release}\n" if release else "")
+    (GAME / "GameData" / "package-ready.txt").write_text(text)
+
+
+def build_levels():
+    """The Survival arenas and Extermination levels, from the imported disc, by this copy's own tools."""
+    import build_game_data
+
+    def run(script):   # the level builders run as their own processes: pass their output through scrub()
+        print(f"> {script.relative_to(build_game_data.ROOT)}")
+        done = subprocess.run([sys.executable, str(script)], cwd=build_game_data.ROOT, capture_output=True,
+                              text=True, errors="replace")
+        for line in (done.stdout + done.stderr).splitlines():
+            _print(scrub(line))
+        if done.returncode:
+            raise RuntimeError(f"{script.name} failed (exit code {done.returncode}); see import.log")
+
+    build_game_data.run = run
+    build_game_data.main()
+
+
+def refresh(release):
+    """First start after an update, or after a new version was unzipped over an old one: GameData came from another
+    copy. Check every imported disc file against the disc's list (a file another copy, a mod or a bad copy changed
+    is caught here: issue 76), move files the import never writes out of the disc folder, and rebuild the generated
+    levels with this version's tools. Saves and settings are not touched."""
+    import hashlib
+    import json
+    data = GAME / "GameData"
+    cd = data / "PS1" / "CD"
+    expected = json.loads((GAME / "DemoWork" / "supported_files.json").read_text())
+    names = {name.upper(): name for name in expected}
+    progress(2, "Checking your imported disc files...")
+    bad = []
+    for i, (name, descriptor) in enumerate(expected.items()):
+        path = cd / name
+        ok = path.is_file() and path.stat().st_size == descriptor["size"]
+        if ok:
+            sha = hashlib.sha256()
+            with open(path, "rb") as f:
+                while chunk := f.read(1 << 20):
+                    sha.update(chunk)
+            ok = sha.hexdigest() == descriptor["sha256"]
+        if not ok:
+            bad.append(name)
+        progress(2 + 60 * (i + 1) // len(expected), "Checking your imported disc files...")
+    if bad:
+        (data / "package-ready.txt").unlink(missing_ok=True)
+        print("Disc files that do not match the disc:", ", ".join(bad))
+        raise ValueError(f"{len(bad)} of your imported disc files ({bad[0]}{', ...' if len(bad) > 1 else ''}) don't match the "
+                         "disc: they may have come from an older copy or been changed. Choose RE-IMPORT DISC and select your "
+                         ".cue or .chd file again; your settings and saves are kept.")
+    strays = sorted(p for p in cd.rglob("*") if p.is_file() and p.relative_to(cd).as_posix().upper() not in names)
+    if strays:
+        aside = data / "Leftovers" / time.strftime("%Y-%m-%d %H-%M-%S")
+        for path in strays:
+            target = aside / path.relative_to(cd)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(path, target)
+            print(f"Moved aside (the import never writes it): {path.relative_to(cd).as_posix()}")
+        for folder in sorted((p for p in cd.rglob("*") if p.is_dir()), key=lambda p: len(p.parts), reverse=True):
+            if not any(folder.iterdir()):
+                folder.rmdir()
+    progress(65, "Building the Survival arenas and Extermination levels...")
+    for name in GENERATED:
+        shutil.rmtree(data / name, ignore_errors=True)
+    build_levels()
+    write_ready(release)
+    progress(100, "Done")
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--disc", required=True, type=Path)
-    disc = parser.parse_args().disc
+    parser.add_argument("--disc", type=Path)
+    parser.add_argument("--refresh", action="store_true", help="check GameData from another copy and rebuild its levels")
+    parser.add_argument("--release", default="", help="the version doing this, written to package-ready.txt")
+    args = parser.parse_args()
+    disc = args.disc
     for path in (ERROR, PROGRESS):
         path.unlink(missing_ok=True)
     try:
+        if args.refresh:
+            builtins.print = watch
+            refresh(args.release)
+            return 0
+        if disc is None:
+            raise ValueError("Choose the disc image's .cue or .chd file.")
         if disc.suffix.lower() not in (".cue", ".bin", ".chd"):
             raise ValueError("Choose the disc image's .cue or .chd file (a BIN/CUE or CHD dump of your own disc).")
         if disc.suffix.lower() == ".cue" and not re.search(r'^\s*FILE\s+"[^"]+"\s+BINARY', disc.read_text(errors="replace"), re.I | re.M):
@@ -86,20 +173,8 @@ def main():
         progress(10, "Verifying and copying the game files...")
         import_pc_ps1.install(disc, GAME)
         progress(86, "Building the Survival arenas and Extermination levels...")
-        import build_game_data
-
-        def run(script):   # the level builders run as their own processes: pass their output through scrub()
-            print(f"> {script.relative_to(build_game_data.ROOT)}")
-            done = subprocess.run([sys.executable, str(script)], cwd=build_game_data.ROOT, capture_output=True,
-                                  text=True, errors="replace")
-            for line in (done.stdout + done.stderr).splitlines():
-                _print(scrub(line))
-            if done.returncode:
-                raise RuntimeError(f"{script.name} failed (exit code {done.returncode}); see import.log")
-
-        build_game_data.run = run
-        build_game_data.main()
-        (GAME / "GameData" / "package-ready.txt").write_text(f"ready\nimport-version {IMPORT_VERSION}\n")
+        build_levels()
+        write_ready(args.release)
         progress(100, "Done")
         return 0
     except BaseException as error:   # noqa: BLE001 - every failure is reported to the launcher

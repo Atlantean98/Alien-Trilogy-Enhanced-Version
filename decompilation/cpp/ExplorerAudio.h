@@ -10,6 +10,7 @@ public:
     static constexpr unsigned SupplyAlarm=101;
     ExplorerAudio();~ExplorerAudio();
     void level(const std::filesystem::path& root,const std::string& code,int track,bool survival=false,bool queensRevenge=false);
+    bool deathmatch=false;   /* the next level is a Deathmatch arena: it takes the network maps' donor cries too */
     void soundtrack(const std::filesystem::path&,const std::string&,int track);
     bool start();void pause(bool);void volume(unsigned sfx,unsigned music);
     void ambient(unsigned source,unsigned slot,float gain,float pan,bool active,float x=0,float z=0,bool positional=false);

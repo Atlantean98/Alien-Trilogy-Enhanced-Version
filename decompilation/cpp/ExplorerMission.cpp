@@ -35,7 +35,7 @@ unsigned ExplorerMission::percent()const{
 }
 std::wstring ExplorerMission::progress()const{
  const wchar_t* names[]={L"",L"Eggs",L"Facehuggers",L"Chestbursters",L"Bambi aliens",L"Aliens",L"Warriors",L"Queen",L"Ceiling aliens",L"Ceiling aliens",L"Colonists",L"Guards",L"Soldiers",L"Synthetics",L"Handlers"};
- std::wostringstream out;for(auto k:kinds){auto total=m.w(0xa0bc8+k*2);if(!total)continue;auto done=k==35?m.w(0xa0ae2):m.w(0xa0ae6+k*2);if(k<15)out<<names[k];else if(k==23)out<<L"Explosive barrels";else if(k==20||k==25||k==28||k==29)out<<L"Crates";else if(k==21)out<<L"Reinforced barricades";else if(k==22||k==24||k==26||k==27)out<<L"Control panels";else if(k==33)out<<L"Doors unlocked";else if(k==34)out<<L"Lifts activated";else if(k==35)out<<L"ID tags";else out<<L"Objective type "<<k;out<<L": "<<done<<L" / "<<total<<L"\n";}
+ std::wostringstream out;for(auto k:kinds){auto total=m.w(0xa0bc8+k*2);if(!total)continue;auto done=k==35?m.w(0xa0ae2):m.w(0xa0ae6+k*2);if(k==7&&praetorian)out<<L"Praetorian";else if(k<15)out<<names[k];else if(k==23)out<<L"Explosive barrels";else if(k==20||k==25||k==28||k==29)out<<L"Crates";else if(k==21)out<<L"Reinforced barricades";else if(k==22||k==24||k==26||k==27)out<<L"Control panels";else if(k==33)out<<L"Doors unlocked";else if(k==34)out<<L"Lifts activated";else if(k==35)out<<L"ID tags";else out<<L"Objective type "<<k;out<<L": "<<done<<L" / "<<total<<L"\n";}
  return out.str();
 }
 

@@ -15,8 +15,8 @@
 namespace explorer_state {
 
 constexpr unsigned Magic = 0x53535441;   // "ATSS"
-constexpr unsigned Version = 3;   // 2: 0.9.7 adds the player's fall/rise state; 3: 0.9.8 adds Randomised, its seed and Nightmare after the difficulty
-constexpr bool readable(unsigned version) { return version == 2 || version == 3; }
+constexpr unsigned Version = 4;   // 2: 0.9.7 adds the player's fall/rise state; 3: 0.9.8 adds Randomised, its seed and Nightmare after the difficulty; 4: 0.9.9 adds what Randomised shuffles
+constexpr bool readable(unsigned version) { return version == 2 || version == 3 || version == 4; }
 constexpr unsigned Slots = 3;
 constexpr unsigned Limit = 1u << 20;   // the most entries any one list may hold
 

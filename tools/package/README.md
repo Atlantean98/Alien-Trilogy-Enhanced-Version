@@ -97,8 +97,9 @@ session log.
 - **Survival**: endless waves in three arenas, with *Queen's Revenge!* and Xeno Skull modifiers.
 - **Extermination**: a three-act campaign with a squad of Alien Handlers. It unlocks on the main menu once you complete the main
   game (its final level, 3.9.1).
-- **Co-op**: online co-op for the full campaign, start to finish, and for Survival (see `Co-op Readme.txt`), plus
-  replays and achievements.
+- **Multiplayer**: online and split-screen co-op for the full campaign and Survival, and **Deathmatch**: up to 8 players
+  online (with teams) or 2 on one PC (see `Co-op Readme.txt`).
+- **Replays and achievements.**
 
 ### Default controls
 

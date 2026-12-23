@@ -108,6 +108,96 @@ Minimap: Off
 Minimap: On
 = ミニマップ：オン
 
+Render resolution: Full
+= 描画解像度：フル
+
+Render resolution: 1/2
+= 描画解像度：1/2
+
+Render resolution: 1/3
+= 描画解像度：1/3
+
+Render resolution: 1/4
+= 描画解像度：1/4
+
+Render resolution: 1/6
+= 描画解像度：1/6
+
+Render resolution: Original (240 lines)
+= 描画解像度：オリジナル（240ライン）
+
+Integer scaling: On
+= 整数倍スケーリング：オン
+
+Integer scaling: Off
+= 整数倍スケーリング：オフ
+
+PS1 wobble: On
+= PS1風のゆらぎ：オン
+
+PS1 dithering: On
+= PS1ディザリング: オン
+
+PS1 dithering: Off
+= PS1ディザリング: オフ
+
+Scanlines: On
+= スキャンライン: オン
+
+Scanlines: Off
+= スキャンライン: オフ
+
+Scanline strength: 10%
+= スキャンラインの強さ: 10%
+
+Scanline strength: 20%
+= スキャンラインの強さ: 20%
+
+Scanline strength: 30%
+= スキャンラインの強さ: 30%
+
+Scanline strength: 40%
+= スキャンラインの強さ: 40%
+
+Scanline strength: 50%
+= スキャンラインの強さ: 50%
+
+Scanline strength: 60%
+= スキャンラインの強さ: 60%
+
+Scanline strength: 70%
+= スキャンラインの強さ: 70%
+
+Scanline strength: 80%
+= スキャンラインの強さ: 80%
+
+Scanline strength: 90%
+= スキャンラインの強さ: 90%
+
+Scanline strength: 100%
+= スキャンラインの強さ: 100%
+
+PS1 wobble: Off
+= PS1風のゆらぎ：オフ
+
+Draw the 3D world at a whole fraction of the screen for a chunkier look, every pixel the same size; the HUD stays sharp. Original draws 240 lines, as the PlayStation did.
+= 3Dの世界を画面の整数分の1の解像度で描画し、粗いドット感を出します（すべてのピクセルが同じ大きさ）。HUDは鮮明なままです。オリジナルはPlayStationと同じ240ラインで描画します。
+
+With Original render resolution, enlarge the picture by a whole number so every pixel is the same size, with black borders.
+= 描画解像度がオリジナルのとき、画像を整数倍で拡大し、すべてのピクセルを同じ大きさにします（黒い枠が付きます）。
+
+Snap corners to the PlayStation's pixel grid and map textures without perspective, so polygons jitter and warp as on the original.
+= 頂点をPlayStationのピクセル格子に合わせ、テクスチャを遠近補正なしで貼ります。オリジナルのようにポリゴンが揺れて歪みます。
+
+Shade with the PlayStation's 4x4 dither pattern in 15-bit colour, for its grainy, cross-hatched gradients. The HUD stays clean.
+= PlayStationの4x4ディザパターンと15ビットカラーで陰影を付け、ざらついた網目状のグラデーションを再現します。HUDはそのままです。
+
+Dark lines between the original's 240, as an OSSC shows the PlayStation's picture on a modern screen. No tube curve or colour stripes: for those, use the CRT filter.
+= OSSCがPlayStationの映像を現代の画面に映すように、元の240本の間に暗い線を入れます。ブラウン管の湾曲や色の縞はありません。それらはCRTフィルターを使ってください。
+
+How dark the gaps between scanlines are: 10% is faint, 100% black.
+= スキャンラインの隙間の暗さ: 10%はかすか、100%は真っ黒です。
+
 A square map in the top-left corner that turns with you, like a small pause map: under mist where you haven't been, unless you have the Auto Mapper or Map: Always. Pickup messages move down below it.
 = 左上に、向きに合わせて回る四角いマップを表示します（小さなポーズマップのようなもの）。オートマッパーか「マップ：常時」がなければ、まだ行っていない場所は霧に覆われます。アイテム取得メッセージはその下に移ります。
 
@@ -159,8 +249,125 @@ Randomised
 The campaign as the original made it.
 = オリジナルどおりのキャンペーン。
 
-Enemies and items are shuffled: each new game gets its own layout. Every weapon is in the first level, and no Queens appear in normal levels.
-= 敵とアイテムがシャッフルされ、新しいゲームごとに配置が変わります。すべての武器は最初のレベルにあり、通常のレベルにクイーンは出ません。
+Shuffle the enemies, items and level order. Choose what gets shuffled, and the seed, on the next page.
+= 敵、アイテム、レベルの順番をシャッフルします。何をシャッフルするかとシードは次のページで選べます。
+
+Randomiser
+= ランダム設定
+
+Enemies: Shuffled
+= 敵: シャッフル
+
+Enemies: Original
+= 敵: オリジナル
+
+Items: Shuffled
+= アイテム: シャッフル
+
+Items: Original
+= アイテム: オリジナル
+
+Level order: Shuffled
+= レベル順: シャッフル
+
+Level order: Original
+= レベル順: オリジナル
+
+Starting weapons: All four
+= 初期武器: 4種すべて
+
+Starting weapons: Original
+= 初期武器: オリジナル
+
+Praetorian mini-boss: On
+= ミニボス・プレトリアン: オン
+
+Praetorian mini-boss: Off
+= ミニボス・プレトリアン: オフ
+
+Elite squads: Off
+= エリート部隊: オフ
+
+Elite squads: Some
+= エリート部隊: 少し
+
+Elite squads: Many
+= エリート部隊: 多い
+
+Skip
+= スキップ
+
+Enter or click: Skip
+= Enter またはクリック: スキップ
+
+Character: Alien Handler
+= キャラクター: エイリアン・ハンドラー
+
+Character: Soldier
+= キャラクター: 兵士
+
+Character: Crew
+= キャラクター: クルー
+
+Enemy speed: Original
+= 敵の速さ: オリジナル
+
+Enemy speed: Fast
+= 敵の速さ: 速い
+
+Enemy speed: Slow
+= 敵の速さ: 遅い
+
+Enemy speed: Mixed
+= 敵の速さ: ミックス
+
+How fast enemies move. Slow: three quarters of their usual speed. Fast: half as fast again. Mixed: each enemy gets its own speed, from slow to fast. Original: as the level made them. Their attacks are unchanged.
+= 敵が動く速さ。遅い：通常の4分の3の速さ。速い：通常の1.5倍。ミックス：敵ごとに遅いから速いまでの速さが決まる。オリジナル：レベルのまま。攻撃は変わらない。
+
+Off: no elites. Some or Many: each level rolls a chance (Some 5%, Many 15%) that a pair of black-clad alien handlers comes hunting you once, at a random time, arriving out of sight. The next level rolls again. Elites run as fast as the aliens, never stop hunting, take far more punishment, fire four times as often (rounds that take 3 health, and a good chance any shot is a pulse rifle grenade), and drop ammunition for the gun you're shortest on. They don't count towards kills.
+= オフ: エリートは出ません。少し/多い: レベルごとに確率（少し5%、多い15%）で、黒装束のエイリアン・ハンドラーの2人組が一度だけ、ランダムなタイミングで見えない場所から現れて追ってきます。次のレベルで改めて判定します。エリートはエイリアン並みに速く走り、決して追跡をやめず、はるかに頑丈で、4倍の頻度で撃ち（弾は1発3ダメージ、かなりの確率でパルスライフルのグレネード）、最も不足している武器の弾薬を落とします。撃破数には数えられません。
+
+On: each level with room for her gets a Praetorian, the Queen's black-skinned guardian, in place of one of its enemies (two in the biggest levels). Big and fast, but far easier to kill than the Queen. Never in the Queen's own lairs. Off: no Praetorians.
+= オン: 十分な広さのあるレベルごとに、敵の1体がクイーンを守る黒い護衛、プレトリアンに置き換わります（最も広いレベルでは2体）。大きく素早いですが、クイーンよりずっと倒しやすい相手です。クイーンの巣には出ません。オフ: プレトリアンは出ません。
+
+Praetorian
+= プレトリアン
+
+Seed: Random
+= シード: ランダム
+
+Seed
+= シード
+
+Start game
+= ゲーム開始
+
+Enemies: Aliens only
+= 敵: エイリアンのみ
+
+Enemies: Humanoids only
+= 敵: 人型のみ
+
+Enemies: Facehuggers only
+= 敵: フェイスハガーのみ
+
+Shuffled: each enemy becomes a random kind, alien or human. Aliens only or Humanoids only: every one becomes an alien, or a guard, soldier, synthetic or handler. Facehuggers only: every one becomes a facehugger, and every crate hides one more. No Queens in normal levels, and missions change to match. Original: as the original put them.
+= シャッフル: 敵がそれぞれランダムな種類（エイリアンか人間）になります。エイリアンのみ・人型のみ: すべてエイリアン、または警備員・兵士・シンセティック・ハンドラーになります。フェイスハガーのみ: すべてフェイスハガーになり、どの箱にもさらに1匹が潜んでいます。通常のレベルにクイーンは出ず、ミッションもそれに合わせて変わります。オリジナル: オリジナルどおりです。
+
+Shuffled: weapons, ammunition, health, armour and equipment swap places. ID tags only go where you can always reach them, and batteries never move. Original: items stay put.
+= シャッフル: 武器、弾薬、体力、アーマー、装備の場所が入れ替わります。IDタグは必ず取れる場所にだけ置かれ、バッテリーは動きません。オリジナル: アイテムはそのままです。
+
+Shuffled: levels come in a random order inside their own section (Colony, Prison, Bone Ship). Boss levels and bonus stages stay where they are. Original: the usual order.
+= シャッフル: レベルはそれぞれのセクション（コロニー、刑務所、骨の船）の中でランダムな順番になります。ボスのレベルとボーナスステージはそのままです。オリジナル: いつもの順番です。
+
+All four: the shotgun, pulse rifle, flamethrower and smartgun are all in the first level you play. Original: weapons turn up where the level puts them.
+= 4種すべて: ショットガン、パルスライフル、火炎放射器、スマートガンがすべて最初にプレイするレベルにあります。オリジナル: 武器はレベルが置いた場所に出ます。
+
+Random: every game gets a new layout. Press Enter to type a seed, so you can play a layout again or share it; the same seed and settings give the same game. Left or Right sets it back to Random.
+= ランダム: ゲームごとに新しい配置になります。Enterでシードを入力すると、同じ配置をもう一度遊んだり共有したりできます。同じシードと設定なら同じゲームになります。左右でランダムに戻ります。
+
+Begin the Randomised campaign with these settings.
+= この設定でランダムキャンペーンを始めます。
 
 Continue
 = つづける
@@ -2663,9 +2870,6 @@ Win a Survival arena in online co-op (not yet available)
 
 Kill 250 enemies in one Survival run
 = 1回のサバイバルで敵を250体倒す
-
-Start game
-= ゲーム開始
 
 Load game
 = ロード

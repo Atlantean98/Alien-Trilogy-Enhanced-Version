@@ -1,0 +1,46 @@
+diff --git a/src/renderer_vk.cpp b/src/renderer_vk.cpp
+index ee9e1f37d..f502e5fa2 100644
+--- a/src/renderer_vk.cpp
++++ b/src/renderer_vk.cpp
+@@ -414,6 +414,7 @@ VK_IMPORT_DEVICE
+ 			KHR_xcb_surface,
+ #	elif BX_PLATFORM_WINDOWS
+ 			KHR_win32_surface,
++			EXT_full_screen_exclusive,
+ #	elif BX_PLATFORM_OSX
+ 			MVK_macos_surface,
+ #	elif BX_PLATFORM_NX
+@@ -466,6 +467,7 @@ VK_IMPORT_DEVICE
+ 		{ VK_KHR_XCB_SURFACE_EXTENSION_NAME,        1, false, false, true,                                                          Layer::Count },
+ #	elif BX_PLATFORM_WINDOWS
+ 		{ VK_KHR_WIN32_SURFACE_EXTENSION_NAME,      1, false, false, true,                                                          Layer::Count },
++		{ VK_EXT_FULL_SCREEN_EXCLUSIVE_EXTENSION_NAME, 1, false, false, true,                                                        Layer::Count },
+ #	elif BX_PLATFORM_OSX
+ 		{ VK_MVK_MACOS_SURFACE_EXTENSION_NAME,      1, false, false, true,                                                          Layer::Count },
+ #	elif BX_PLATFORM_NX
+@@ -9773,7 +9775,25 @@ VK_DESTROY
+ 			m_sci.pNext = &latencyInfo;
+ 		}
+ 
++#if BX_PLATFORM_WINDOWS
++		// Alien Trilogy: Enhanced Version: a borderless window that covers the screen must stay a window. Without this the
++		// driver may take the screen exclusively (NVIDIA does), and the screen goes black for a moment whenever Windows
++		// draws over the game (the Start menu, Alt-Tab).
++		VkSurfaceFullScreenExclusiveInfoEXT exclusiveInfo;
++		const void* const pNextWithoutExclusive = m_sci.pNext;
++		if (s_extension[Extension::EXT_full_screen_exclusive].m_supported)
++		{
++			exclusiveInfo.sType = VK_STRUCTURE_TYPE_SURFACE_FULL_SCREEN_EXCLUSIVE_INFO_EXT;
++			exclusiveInfo.pNext = const_cast<void*>(m_sci.pNext);
++			exclusiveInfo.fullScreenExclusive = VK_FULL_SCREEN_EXCLUSIVE_DISALLOWED_EXT;
++			m_sci.pNext = &exclusiveInfo;
++		}
++#endif // BX_PLATFORM_WINDOWS
++
+ 		result = vkCreateSwapchainKHR(device, &m_sci, allocatorCb, &m_swapChain);
++#if BX_PLATFORM_WINDOWS
++		m_sci.pNext = pNextWithoutExclusive;
++#endif // BX_PLATFORM_WINDOWS
+ 		if (VK_SUCCESS != result)
+ 		{
+ 			BX_TRACE("Create swapchain error: vkCreateSwapchainKHR failed %d: %s.", result, getName(result) );

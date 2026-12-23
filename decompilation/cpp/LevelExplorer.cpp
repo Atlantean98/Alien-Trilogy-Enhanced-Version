@@ -21,6 +21,7 @@
 #include "ExplorerProjectileVisuals.h"
 #include "ExplorerDisplay.h"
 #include "ExplorerFog.h"
+#include "ExplorerArenas.h"
 #include "ExplorerCrosshair.h"
 #include "ExplorerLanguage.h"
 #include "ExplorerCrt.h"
@@ -75,6 +76,7 @@ constexpr unsigned EffectGlow=0x100;
 struct Face {std::array<int,4> vertices;unsigned light;unsigned texture=0,flags=0;bool model=false,survivalSac=false;unsigned atlas=0,sourceFace=0xffffffffu;bool customUv=false;std::array<std::array<float,2>,4> uv{};};
 struct Point {double x,y,z;double u=0,v=0;std::array<double,3> color{128,128,128};};
 struct Mesh {std::vector<Point> vertices;std::vector<Face> faces;};
+constexpr double FlashLight=8192./3840;   // PS1 0x80023890: light vector 0x80072328 (8192) for the flash frame instead of 0x80072318 (3840)
 Mesh decodeMesh(const std::vector<unsigned char>& data){
     auto word=[&](size_t p){if(p+2>data.size())throw std::runtime_error("Truncated door mesh");return unsigned(data[p])|(unsigned(data[p+1])<<8);};
     auto dword=[&](size_t p){return word(p)|(word(p+2)<<16);};
@@ -523,7 +525,7 @@ struct Scene {
             frame.pod(yaw&4095);frame.pod(pitch);frame.pod(steps);frame.pod(muzzleTicks);
             frame.pod(swayPhase);frame.pod(swayAmount);
             frame.pod(mission.remaining);frame.pod(unsigned(exitFading));frame.pod(exitFadeTicks);
-            frame.pod(coopLocal);frame.pod(coopMarines);frame.pod(coopScore);
+            frame.pod(std::min(coopLocal,1u));frame.pod(std::array<trilogy::coop::Marine,2>{coopMarines[0],coopMarines[1]});frame.pod(coopScore);   /* replays keep the two-player layout */
             frame.pod(g_survival.wave);frame.pod(g_survival.alive);frame.pod(g_survival.lives);
             frame.pod(g_survival.breakTicks);frame.pod(g_survival.introTicks);frame.pod(g_survival.baseScore);
             frame.pod(unsigned(g_survival.ended));
@@ -575,7 +577,7 @@ struct Scene {
             previousSwayPhase=swayPhase;previousSwayAmount=swayAmount;
         }
         mission.remaining=frame.pod<unsigned>();exitFading=frame.pod<unsigned>()!=0;exitFadeTicks=frame.pod<unsigned>();
-        coopLocal=frame.pod<unsigned>();coopMarines=frame.pod<decltype(coopMarines)>();coopScore=frame.pod<decltype(coopScore)>();
+        coopLocal=frame.pod<unsigned>();{const auto two=frame.pod<std::array<trilogy::coop::Marine,2>>();for(auto& other:coopMarines)other.health=0;coopMarines[0]=two[0];coopMarines[1]=two[1];}coopScore=frame.pod<decltype(coopScore)>();
         if(coopLocal>1||yaw<0||yaw>4095||pitch< -1024||pitch>1024)
             throw std::runtime_error("Invalid replay camera");
         g_survival.wave=frame.pod<unsigned>();g_survival.alive=frame.pod<unsigned>();g_survival.lives=frame.pod<unsigned>();
@@ -672,10 +674,9 @@ struct Scene {
                 if(!explorerLoadSurvivalConfig(folder,config)||config.map.stem()!=stem)
                     throw std::runtime_error("Replay arena unavailable");
                 level=config.map;
-            }else{
-                if(map==physicalLevels.end())throw std::runtime_error("Replay level unavailable");
-                level=*map;
-            }
+            }else if(map!=physicalLevels.end())level=*map;
+            else if(const auto network=root/"GameData/CD/SECT90"/(stem+".MAP");stem.size()==7&&stem.starts_with("L90")&&fs::exists(network))level=network;   /* a Deathmatch replay: its map is one of the network maps */
+            else throw std::runtime_error("Replay level unavailable");
             if(ExplorerReplay::checksum(explorerRead(level))!=hash)throw std::runtime_error("Replay map has changed");
             replaying=true;difficulty=savedDifficulty;coopGame=mode==2||mode>=4;
             g_survival={};
@@ -699,7 +700,11 @@ struct Scene {
  std::function<void(double,double,bool)> coopTick;std::function<void()> coopRestore;std::function<void(unsigned,bool)> coopSound;bool coopDriving=false,coopWorld=true,coopEnemyPass=true;
  std::function<void(unsigned)> coopQueenReward;
  std::function<void(unsigned,unsigned,unsigned,unsigned,unsigned)> coopSurvivalPickup;
- bool coopGame=false;unsigned coopLocal=0,coopActor=0;std::array<trilogy::coop::Marine,2> coopMarines{};std::function<bool(bool)> coopExit;
+ std::array<unsigned char,8> coopLooks{};   /* online Deathmatch: each player's character (ExplorerMenu::coopCharacter) */
+ template<class M> void dressMarine(M m,unsigned e,unsigned id)const{static constexpr unsigned char kinds[]={14,12,11};static constexpr unsigned tables[]={0x9c3fc,0x9c59c,0x9c60c},scales[]={0x900,0x880,0x800};const unsigned look=coopVersus?coopLooks[id%8]%3u:0u;m.b(e+0x74,kinds[look]);m.d(e+0x7c,tables[look]);m.d(e+0xa0,0x31f000);m.w(e+0xb4,scales[look]);}
+ short fallAnimation(unsigned id)const{return coopVersus&&coopLooks[id%8]%3u?10:9;}   /* the handler's fall is 9; the soldier's and the guard's 10 (8 is their flinch) */
+ std::function<std::wstring(unsigned)> versusText;std::function<void(unsigned,const Vec3s&,int,std::vector<std::array<double,2>>&)> versusContacts;std::function<unsigned(unsigned)> versusDown;   /* ticks a player has been down (0: up), for their fall */   /* the other player on your motion tracker while they move */   /* split-screen Deathmatch: each player's score and kill feed */
+ bool coopGame=false,coopVersus=false;unsigned coopLocal=0,coopActor=0;std::array<trilogy::coop::Marine,trilogy::coop::MaxPlayers> coopMarines{};std::function<bool(bool)> coopExit;std::function<bool(unsigned,unsigned)> versusAlly;   /* Team Deathmatch: is the second player on the first's team (their marker shows) */
 
  ExplorerPerformance performance;
  void drawPerformance(HDC dc,int width,int height){if(!menu.performanceDisplay||g_survival.introTicks||(hudHidden()&&!menu.open))return;auto text=performance.label();double scale=std::max(.5,height/700.);int padding=std::max(3,height/140),x=padding,y=padding,w=textFont.width(text,scale)+padding*2,h=int(18*scale)+padding*2;RECT panel{x,y,std::min(width,x+w),y+h};auto brush=CreateSolidBrush(RGB(3,7,4));FillRect(dc,&panel,brush);DeleteObject(brush);textFont.draw(dc,text,x+padding,y+padding,scale,0xe8ffe8);}
@@ -712,7 +717,9 @@ struct Scene {
     std::vector<LevelCell> cells;LevelGrid grid;WorldPlayerState player;PlayerMovementState acceleration;
     std::array<short,4096> sine{};std::vector<Point> vertices;std::vector<Face> faces;
     std::vector<std::array<unsigned,2>> spawns;std::map<unsigned,unsigned> pending;
+    const ExplorerArenaPatch* arenaPatch=nullptr;   /* set while a Deathmatch arena loads (ExplorerSplitScreen.inc) */
     fs::path root,level,checkpointDirectory;int yaw=0,pitch=0;unsigned steps=0,footstepClock=0,footsteps=0;
+    unsigned worldFlash=0,flashDestroyed=0;   // PS1 0x8008d560 bit 0x400: a shot or a broken object lights the level 8192/3840 for one frame (0x80023890)
     // Panel lights (0x37e20, 0x37aa8): each control panel kind has four models - two of red lights chasing, swapped
     // every 17 ticks while it is off, then dark and yellow, which it blinks between every 4 ticks for 8 changes when used
     // before staying yellow. panelLitAt: the tick each panel was seen switched on.
@@ -725,7 +732,7 @@ struct Scene {
         if(on||(pressedAt!=panelLitAt.end()&&steps-pressedAt->second<32)){auto lit=panelLitAt.try_emplace(index,steps).first->second;const unsigned since=steps-lit;model+=(on&&since>=32)||(since/4)&1?3:2;}
         else{panelLitAt.erase(index);model+=(steps/17)&1;}
         return alienPanels?model+16:model;}
-    std::map<unsigned,Mesh> doorMeshes,panelMeshes,liftMeshes,pickupMeshes;ExplorerTextures effectTextures,panelTextures,alienPanelTextures,batteryTextures;bool alienPanels=false;double exitForward=0,exitStrafe=0;bool exitSprint=false;int exitTurnStep=0;bool exitFading=false;unsigned exitFadeTicks=0;unsigned deathFade=0;bool deathHeld=false,deathFadeHeld=false;unsigned deathSink=0,previousDeathSink=0;ExplorerMission::Statistics exitStatistics{};double damageFlash=0,previousDamageFlash=0;int flashHealth=-1,flashArmor=-1;double crosshairSpread=0,previousCrosshairSpread=0;unsigned crosshairHitTicks=0,crosshairHits=0;bool debugOverlay=false;ExplorerMenu menu;ExplorerFont textFont,pickupFont;ExplorerObjects objects;ExplorerMission mission;unsigned difficulty=1;bool randomised=false,nightmare=false;std::uint32_t randomSeed=0;unsigned randomStart=0;   /* the campaign index a Randomised game began at: it gets every weapon */   /* a Randomised campaign (Start > difficulty > Randomised): its enemies and pickups are shuffled from this seed, new for every such game */ExplorerLogic logic;ExplorerLighting lighting;ExplorerPs1Lighting ps1Lighting;ExplorerPickups pickups;ExplorerTextures textures;ExplorerDoors doors;ExplorerHud hud;std::unique_ptr<ExplorerAudio> audio;std::vector<fs::path> levels,physicalLevels;ULONGLONG briefingStarted{};bool briefingRevealed=false;std::array<unsigned char,50> entryInventory{};unsigned entryWeapon{};unsigned levelIndex=0;bool useRequested=false,musicOn=true,musicPlaying=false,menuMusic=false;unsigned noticeTicks=0;std::wstring notice;std::vector<unsigned> animatedTextures;ExplorerTextureAnimation textureAnimation;std::array<double,5> renderStages{};static int originalEyeBob(PlayerControlMemory m,unsigned phase){const auto sine=[&](unsigned i){return int(m.s(0x400000+0x8006da74-0x80010000+(i&4095)*2));};return std::min(sine(phase+2048u),sine(phase))>>6;}   // 0x80039824, the original's sine table
+    std::map<unsigned,Mesh> doorMeshes,panelMeshes,liftMeshes,pickupMeshes;ExplorerTextures effectTextures,panelTextures,alienPanelTextures,batteryTextures;bool alienPanels=false;double exitForward=0,exitStrafe=0;bool exitSprint=false;int exitTurnStep=0;bool exitFading=false;unsigned exitFadeTicks=0;unsigned deathFade=0;bool deathHeld=false,deathFadeHeld=false;unsigned deathSink=0,previousDeathSink=0;ExplorerMission::Statistics exitStatistics{};double damageFlash=0,previousDamageFlash=0;int flashHealth=-1,flashArmor=-1;double crosshairSpread=0,previousCrosshairSpread=0;unsigned crosshairHitTicks=0,crosshairHits=0;bool debugOverlay=false;ExplorerMenu menu;ExplorerFont textFont,pickupFont;ExplorerObjects objects;ExplorerMission mission;unsigned difficulty=1;bool randomised=false,nightmare=false;std::uint32_t randomSeed=0;unsigned randomStart=0,randomShuffle=15;std::vector<unsigned> praetorianRecords;   /* the enemy records Randomised Praetorians took over in this level (none, one, or two in a big one) */   /* randomShuffle: what a Randomised game shuffles (ExplorerMenu::RandomEnemies..RandomWeapons) */   /* the campaign index a Randomised game began at: it gets every weapon */   /* a Randomised campaign (Start > difficulty > Randomised): its enemies and pickups are shuffled from this seed, new for every such game */ExplorerLogic logic;ExplorerLighting lighting;ExplorerPs1Lighting ps1Lighting;ExplorerPickups pickups;ExplorerTextures textures;ExplorerDoors doors;ExplorerHud hud;std::unique_ptr<ExplorerAudio> audio;std::vector<fs::path> levels,physicalLevels;ULONGLONG briefingStarted{};bool briefingRevealed=false;std::array<unsigned char,50> entryInventory{};unsigned entryWeapon{};unsigned levelIndex=0;bool useRequested=false,musicOn=true,musicPlaying=false,menuMusic=false;unsigned noticeTicks=0;std::wstring notice;std::vector<unsigned> animatedTextures;ExplorerTextureAnimation textureAnimation;std::array<double,5> renderStages{};static int originalEyeBob(PlayerControlMemory m,unsigned phase){const auto sine=[&](unsigned i){return int(m.s(0x400000+0x8006da74-0x80010000+(i&4095)*2));};return std::min(sine(phase+2048u),sine(phase))>>6;}   // 0x80039824, the original's sine table
     static int originalEyeSway(PlayerControlMemory m,unsigned phase){return int(m.s(0x400000+0x8006da74-0x80010000+(phase&4095)*2))>>9;}   // the roll, -8 to 8
     unsigned short eyeBobPhase=0;int eyeBob=0,previousEyeBob=0,eyeSway=0,previousEyeSway=0;static constexpr int StillEyeBob=-41;double swayPhase=0,previousSwayPhase=0,swayAmount=0,previousSwayAmount=0;
     std::unique_ptr<ExplorerEnemies> enemies;bool firing=false,grenadeRequested=false;unsigned muzzleTicks=0;unsigned pistolRefire=0;
@@ -780,9 +787,10 @@ struct Scene {
     static double fovSpan(int width,int height){return std::min(double(width),height*4./3);}
     // The CRT filter over play (Graphics: Game or Both), never over menus, movies, briefings or photo mode.
     bool crtGameActive()const{return (menu.crtFilter&1)&&!menu.open&&!photoMode&&!hasMovies()&&!mission.briefing;}
-    std::vector<unsigned> crtMask;int crtWidth=0,crtHeight=0;
+    std::vector<unsigned> crtMask;int crtWidth=0,crtHeight=0;unsigned crtKind=0;
+    unsigned scanlineStrength()const{return menu.scanlines?std::clamp(menu.scanlineStrength,10u,100u):0u;}
     void applyCrt(HDC dc,int width,int height){   // the software renderer's: read the frame back, multiply, put it back
-        if(width<1||height<1)return;if(crtWidth!=width||crtHeight!=height){crtMask=explorerCrtMask(width,height);crtWidth=width;crtHeight=height;}
+        if(width<1||height<1)return;const bool crt=crtGameActive(),integer=menu.retroResolution==ExplorerMenu::RetroOriginal&&menu.integerScaling;const unsigned kind=(crt?1u:0u)|(integer?2u:0u)|scanlineStrength()<<2;if(!(kind&~2u))return;if(crtWidth!=width||crtHeight!=height||crtKind!=kind){int top=0,span=0;if(integer){const auto f=explorerIntegerFrame({0,0,width,height});top=f.y;span=f.height;}crtMask=explorerFrameMask(width,height,crt,scanlineStrength(),top,span);crtWidth=width;crtHeight=height;crtKind=kind;}
         BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=width;info.bmiHeader.biHeight=-height;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;
         void* bits=nullptr;auto memory=CreateCompatibleDC(dc);auto bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&bits,nullptr,0);if(!bitmap){DeleteDC(memory);return;}auto old=SelectObject(memory,bitmap);
         BitBlt(memory,0,0,width,height,dc,0,0,SRCCOPY);GdiFlush();auto* px=static_cast<unsigned*>(bits);
@@ -1021,12 +1029,16 @@ struct Scene {
         auto requestedCode=level.stem().string().substr(1,3);bool lightingFamily=level.stem()=="L113LEV"||level.stem()=="L114LEV"||level.stem()=="L115LEV";
         if(lightingFamily&&!standalone)level=level.parent_path()/"L113LEV.MAP";
         auto selected=std::find(physicalLevels.begin(),physicalLevels.end(),level);levelIndex=selected==physicalLevels.end()?0:unsigned(selected-physicalLevels.begin());
-        exitFading=false;exitFadeTicks=0;deathSink=previousDeathSink=0;deathFade=0;deathHeld=deathFadeHeld=false;arriveTicks=menu.levelFades&&!coopGame?ArriveFadeTicks:0;exitStatistics={};notice.clear();noticeTicks=0;photoMode=photoLamp=photoCapturing=false;photoFlashTicks=photoNoticeTicks=0;swayPhase=previousSwayPhase=swayAmount=previousSwayAmount=0;lighting.load(level,lightingFamily&&!standalone);ps1Lighting.load(level,root,lighting.active?0:-1);
+        exitFading=false;exitFadeTicks=0;deathSink=previousDeathSink=0;deathFade=0;deathHeld=deathFadeHeld=false;arriveTicks=menu.levelFades?ArriveFadeTicks:0;exitStatistics={};notice.clear();noticeTicks=0;photoMode=photoLamp=photoCapturing=false;photoFlashTicks=photoNoticeTicks=0;worldFlash=flashDestroyed=0;swayPhase=previousSwayPhase=swayAmount=previousSwayAmount=0;lighting.load(level,lightingFamily&&!standalone);ps1Lighting.load(level,root,lighting.active?0:-1);
 
 
         initializePs1Memory(mem(),root);
         auto bytes=read(level);if(bytes.size()<20||std::string(bytes.begin(),bytes.begin()+4)!="FORM")throw std::runtime_error("Level has no FORM container");
         size_t payload=0,length=0;for(size_t p=12;p+8<=bytes.size();){auto n=(unsigned(bytes[p+4])<<24)|(unsigned(bytes[p+5])<<16)|(unsigned(bytes[p+6])<<8)|bytes[p+7];if(p+8+n>bytes.size())throw std::runtime_error("Bad level chunk bounds");if(std::string(bytes.begin()+p,bytes.begin()+p+4)=="MAP0"){payload=p+8;length=n;break;}p+=8+n+(n&1);}
+        if(arenaPatch&&level.stem()==std::string("L")+arenaPatch->code+"LEV"){   /* a Deathmatch arena: the campaign level with the DOS network map's tables (ExplorerArenas.h) */
+            std::vector<unsigned char> map(bytes.begin()+payload,bytes.begin()+payload+length);
+            if(!explorerApplyArena(map,*arenaPatch))throw std::runtime_error("Deathmatch arena does not fit its level");
+            bytes.assign(20,0);std::copy_n("FORMxxxxxxxxMAP0",16,bytes.begin());bytes.insert(bytes.end(),map.begin(),map.end());payload=20;length=map.size();}
         if(length<36||length>0x130000)throw std::runtime_error("Unsupported MAP0 extent");
         auto word=[&](size_t p){return unsigned(bytes[payload+p])|(unsigned(bytes[payload+p+1])<<8);};
         // Validate every serialized region before calling the original-style
@@ -1069,7 +1081,12 @@ struct Scene {
         auto code=level.stem().string().substr(1,3);mission.load(m,root,requestedCode,levelIndex);mission.order=campaignOrder();m.d(0xa0c80,mission.index<45?mission.index:0);const auto lair=root/"GameData/PS1/CD/SECT12/L162LEV.MAP";
         const bool colonySurvival=g_survival.active&&code=="162";
         const auto textureFolder=colonySurvival?lair.parent_path():level.parent_path();
-        textures.load(textureFolder/(code+"GFX.BIN"));
+        /* The DOS game's network maps (L900-L909, Deathmatch) reuse a campaign level's texture set - the same rectangle table
+           (BX chunks), matched picture by picture - so they wear the PS1's own textures for it; no DOS art is used. */
+        static const std::map<std::string,std::string> networkTextures{{"900","111"},{"901","122"},{"902","131"},{"903","141"},{"904","154"},{"905","154"},{"906","352"},{"907","231"},{"908","311"},{"909","351"}};   /* 906 and 909 mixed pages from several levels: the nearest set until they are rebuilt */
+        fs::path textureFile=textureFolder/(code+"GFX.BIN");
+        if(auto net=networkTextures.find(code);net!=networkTextures.end())for(auto& e:fs::directory_iterator(root/"GameData/PS1/CD"))if(e.is_directory()&&fs::exists(e.path()/(net->second+"GFX.BIN"))){textureFile=e.path()/(net->second+"GFX.BIN");break;}
+        textures.load(textureFile);
         survivalQueenSac=g_survival.active&&g_survival.cfg.queen
             ?loadSurvivalQueenSac(colonySurvival?lair:level.parent_path()/"QUEENSAC.MAP"):Mesh{};
         if(!survivalQueenSac.faces.empty())survivalSacLighting.load(lair,root);
@@ -1077,9 +1094,9 @@ struct Scene {
         if(!audio)audio=std::make_unique<ExplorerAudio>();
         audio->replayCue=[this](const ExplorerAudio::ReplayCue& cue){
             if(replayEnabled&&!replaying&&replayCues.size()<256&&!menu.open)replayCues.push_back(cue);
-        };audio->music(false);musicPlaying=false;menuMusic=false;int ps1Track=isolationStage==2?ExterminationLevel2Track:explorerPs1Track(root,requestedCode);audio->level(root,requestedCode,ps1Track>=0?ps1Track:mission.index<45?int(m.w(0xacefa+(mission.index+1)*2)):-1,g_survival.active||isolationStage,g_survival.active&&g_survival.cfg.queensRevenge());
+        };audio->music(false);musicPlaying=false;menuMusic=false;audio->deathmatch=arenaPatch!=nullptr;int ps1Track=isolationStage==2?ExterminationLevel2Track:explorerPs1Track(root,requestedCode);audio->level(root,requestedCode,ps1Track>=0?ps1Track:mission.index<45?int(m.w(0xacefa+(mission.index+1)*2)):-1,g_survival.active||isolationStage,g_survival.active&&g_survival.cfg.queensRevenge());
         explorerSurvivalBeforeEnemies(*this,m);
-        randomiseLevel(m);nightmareLevel(m);
+        randomiseLevel(m);praetorianLevel(m);nightmareLevel(m);eliteLevel(m);
         if(isolationStage==4){   // the finale (Queen's Lair): record 1 is the held Queen
             const auto records=m.d(0xa0c48);
             if(m.w(0xa0c1a)<2||m.b(records+20)!=7)
@@ -1280,7 +1297,7 @@ struct Scene {
     // Each section's last level (its boss and the movie after it) and the bonus stages stay where they are.
     std::vector<unsigned> campaignOrder(){
         std::vector<unsigned> order(35);for(unsigned i=0;i<35;++i)order[i]=i;
-        if(!randomised||coopGame||g_survival.active||isolationStage)return {};
+        if(!randomised||coopGame||g_survival.active||isolationStage||!(randomShuffle&ExplorerMenu::RandomOrder))return {};
         auto m=mem();auto bonus=[&](unsigned index){for(unsigned i=0;i<8;++i)if(m.w(0x95fa6+i*2)==index)return true;return false;};
         std::uint32_t s=randomSeed^0x9e3779b9u;if(!s)s=1;auto next=[&]{s^=s<<13;s^=s>>17;s^=s<<5;return s;};for(int i=0;i<8;++i)next();
         for(auto [first,last]:{std::pair{0u,11u},{12u,21u},{22u,34u}}){std::vector<unsigned> slots;for(unsigned i=first;i<last;++i)if(!bonus(i))slots.push_back(i);
@@ -1290,6 +1307,146 @@ struct Scene {
     std::filesystem::path campaignLevel(unsigned index){auto m=mem();auto name=m.d(0x94cdc+m.w(0x9d800+index*2)*12);std::string asset;for(unsigned j=0;j<80&&m.b(name+j);++j)asset+=char(m.b(name+j));auto code=asset.substr(asset.find("LEV")+3,3);
         for(auto& p:physicalLevels)if(p.stem().string()=="L"+code+"LEV")return p;return level;}
     static std::uint32_t freshRandomSeed(){std::random_device device;std::uint32_t seed=device()^std::uint32_t(GetTickCount64()*2654435761u);return seed?seed:1;}
+    // Randomised Praetorian: a Queen about 85% her size (scale 2400 against 2816), so 2618 of headroom instead of 3072,
+    // with twice the smartgun synthetic's health. Ordinary enemy records (not waiting on anything) standing in a connected area of at least
+    // PraetorianRoom cells with that headroom can become her; levels with a Queen of their own get none.
+    static constexpr unsigned PraetorianScale=2400,PraetorianRoom=400,PraetorianRoomForTwo=1200,PraetorianApart=12;
+    // The cells of every door (and the cell either side along its axis) and every lift platform.
+    static std::vector<bool> doorAndLiftCells(trilogy::original::PlayerControlMemory m,bool doors=true){
+        const unsigned width=m.w(0xa0c30),height=m.w(0xa0c32);std::vector<bool> door(size_t(width)*height);
+        for(unsigned i=0;i<(doors?m.w(0xa0c20):0u);++i){const unsigned p=m.d(0xa0c5c)+i*8,x=m.b(p),z=m.b(p+1);const bool alongZ=m.b(p+6)&2;
+            for(int offset=-1;offset<=2;++offset){const int cx=int(x)+(alongZ?0:offset),cz=int(z)+(alongZ?offset:0);if(cx>=0&&cz>=0&&cx<int(width)&&cz<int(height))door[size_t(cz)*width+cx]=true;}}
+        for(unsigned i=0;i<m.w(0xa0c22);++i){const unsigned p=m.d(0xa0c60)+i*16;   /* lifts too: loading raises their floors to the platform */
+            for(unsigned z=m.b(p+1);z<unsigned(m.b(p+1))+m.b(p+3)&&z<height;++z)for(unsigned x=m.b(p);x<unsigned(m.b(p))+m.b(p+2)&&x<width;++x)door[size_t(z)*width+x]=true;}
+        return door;
+    }
+    struct PraetorianHost{unsigned record,room,x,z;};
+    static std::vector<PraetorianHost> praetorianHosts(trilogy::original::PlayerControlMemory m){
+        const unsigned width=m.w(0xa0c30),height=m.w(0xa0c32),grid=m.d(0xa0c40),records=m.d(0xa0c48),count=m.w(0xa0c1a);
+        for(unsigned i=0;i<count;++i)if(m.b(records+i*20)==7)return {};
+        LevelGrid level{std::uint16_t(width),std::uint16_t(height),std::span<LevelCell>(reinterpret_cast<LevelCell*>(m.bytes.data()+grid),size_t(width)*height)};
+        const int need=int(3072*PraetorianScale/2816);
+        const auto door=doorAndLiftCells(m);   /* doors and lifts split areas: their cells never count as room (neither is set up yet when this runs) */
+        auto tall=[&](unsigned x,unsigned z){if(door[z*width+x])return false;const unsigned attr=m.b(grid+(z*width+x)*16+10);if(attr>=20&&attr<45)return false;const unsigned gx=x*512+256,gz=z*512+256;return ceilingHeight(level,gx,gz)-floorHeight(level,gx,gz)>=need;};
+        std::vector<int> region(size_t(width)*height,-1);std::vector<unsigned> sizes;
+        for(unsigned z=0;z<height;++z)for(unsigned x=0;x<width;++x){if(region[z*width+x]>=0||!tall(x,z))continue;const int id=int(sizes.size());std::vector<unsigned> q{z*width+x};region[q[0]]=id;
+            for(size_t h=0;h<q.size();++h){const unsigned cx=q[h]%width,cz=q[h]/width;for(auto [dx,dz]:{std::pair{1,0},{-1,0},{0,1},{0,-1}}){const int nx=int(cx)+dx,nz=int(cz)+dz;if(nx<0||nz<0||nx>=int(width)||nz>=int(height))continue;const unsigned n=unsigned(nz)*width+unsigned(nx);if(region[n]<0&&tall(unsigned(nx),unsigned(nz))){region[n]=id;q.push_back(n);}}}
+            sizes.push_back(unsigned(q.size()));}
+        std::vector<PraetorianHost> hosts;
+        for(unsigned i=0;i<count;++i){const unsigned r=records+i*20,k=m.b(r);if(!((k>=2&&k<=6)||(k>=11&&k<=14))||m.b(r+7)!=m.b(r+8))continue;
+            const unsigned x=m.b(r+1),z=m.b(r+2);if(x>=width||z>=height)continue;const int id=region[z*width+x];if(id>=0&&sizes[id]>=PraetorianRoom)hosts.push_back({i,sizes[id],x,z});}
+        return hosts;
+    }
+    void praetorianLevel(trilogy::original::PlayerControlMemory m){
+        praetorianRecords.clear();mission.praetorian=false;
+        if(!randomised||coopGame||g_survival.active||isolationStage||!(randomShuffle&ExplorerMenu::RandomQueen))return;
+        const auto hosts=praetorianHosts(m);if(hosts.empty())return;
+        std::uint32_t s=(randomSeed^0x51ed270bu)*2654435761u;for(char c:mission.sourceCode)s=(s^std::uint8_t(c))*16777619u;s^=s>>15;s*=2246822519u;s^=s>>13;   /* its own stream: the other shuffles stay as they were */
+        auto take=[&](const PraetorianHost& host){const unsigned r=m.d(0xa0c48)+host.record*20,was=m.b(r);
+            constexpr unsigned char queen[]={164,7,177,37,150,0,60,14,24,11};   /* 1.6.2's Queen record, bytes 10-19; byte 5 190 */
+            m.b(r,7);m.b(r+5,190);m.b(r+6,255);for(unsigned j=0;j<10;++j)m.b(r+10+j,queen[j]);   /* byte 6 255: no lair exit to open when she dies */
+            if(std::find(mission.kinds.begin(),mission.kinds.end(),was)!=mission.kinds.end()&&std::find(mission.kinds.begin(),mission.kinds.end(),7u)==mission.kinds.end())mission.kinds.push_back(7);
+            praetorianRecords.push_back(host.record);mission.praetorian=true;};
+        const auto first=hosts[s%hosts.size()];take(first);
+        // A second where the level allows: another enemy in a tall area of PraetorianRoomForTwo cells or more, PraetorianApart cells from the first.
+        std::vector<PraetorianHost> second;for(auto& h:hosts){const int dx=int(h.x)-int(first.x),dz=int(h.z)-int(first.z);if(h.record!=first.record&&h.room>=PraetorianRoomForTwo&&dx*dx+dz*dz>=int(PraetorianApart*PraetorianApart))second.push_back(h);}
+        s^=s<<13;s^=s>>17;s^=s<<5;if(!second.empty())take(second[s%second.size()]);
+    }
+    // Once her record has spawned: shrink her, give her twice the smartgun synthetic's health (its record byte 5 is 80;
+    // enemies start with (byte 5 + difficulty) x 16), and let her loose (no sac to climb down from here).
+    static unsigned praetorianHealth(trilogy::original::PlayerControlMemory m){return (80+std::min<unsigned>(2,m.w(0x96234)))*16*2;}
+    // Randomiser: Elite squads. Pairs of black-clad alien handlers join a level at random times, out of sight and
+    // on ground the player can walk to, and hunt the player. Their records go on the end of the level's enemy records (the
+    // table moved once to EliteTable, free memory, for the room); eliteBase is the first. They have three times the health, run
+    // as fast as a xenomorph (EliteSpeed), never stop hunting, fire four times as often (their 2-second refire counts down
+    // four at a time), their rounds take 3 health (ExplorerEnemies), and their kills come off the kill count.
+    static constexpr unsigned EliteTable=0x780000,EliteNear=10,EliteFar=24,EliteSpeed=110;   /* aliens run at 95-115 */
+    unsigned eliteBase=0,eliteSquads=0,eliteClock=0,eliteCounted=0,eliteQuota=0;
+    unsigned eliteMode()const{if(!randomised||coopGame||g_survival.active||isolationStage)return 0;return randomShuffle&ExplorerMenu::RandomElitesMany?2:randomShuffle&ExplorerMenu::RandomElitesSome?1:0;}
+    unsigned eliteMost()const{return eliteQuota;}
+    // Whether a level gets a squad is down to one roll each level (from the seed): 5% with Some, 15% with Many. A level that
+    // rolls one gets a single pair, once, at a random time; the next level rolls again. So you may go levels without meeting
+    // them, or meet them level after level.
+    unsigned eliteRoll()const{const unsigned mode=eliteMode(),r=eliteRandom(0x51ed)%100;return mode==1?r<5:mode==2?r<15:0;}
+    std::uint32_t eliteRandom(unsigned salt)const{std::uint32_t s=(randomSeed^0x6a09e667u^(salt*0x9e3779b9u))*2654435761u;for(char c:mission.sourceCode)s=(s^std::uint8_t(c))*16777619u;s^=s>>15;s*=2246822519u;s^=s>>13;return s;}
+    unsigned eliteDelay(unsigned squad)const{const auto r=eliteRandom(squad*7+1);return (squad==0?20+r%160:30+r%120)*30;}   /* any time: the first 20-180 seconds in, the next 30-150 after; 30 ticks a second */
+    void eliteLevel(trilogy::original::PlayerControlMemory m){eliteBase=m.w(0xa0c1a);eliteSquads=0;eliteCounted=0;eliteQuota=eliteRoll();eliteClock=eliteQuota?eliteDelay(0):0;if(enemies)enemies->elites.clear();}
+    // Where a pair arrives: a cell EliteNear-EliteFar steps from the player on foot (open ground, the player's headroom, no
+    // door or lift, steps of 256 or less), that the player cannot see, with a free neighbour for the second.
+    struct EliteDrop{unsigned first,second;};unsigned eliteReach=0;
+    std::optional<EliteDrop> eliteDrop(trilogy::original::PlayerControlMemory m,std::uint32_t pick){
+        const unsigned width=m.w(0xa0c30),height=m.w(0xa0c32),grid=m.d(0xa0c40),start=player.currentCell;if(start>=width*height)return {};
+        LevelGrid level{std::uint16_t(width),std::uint16_t(height),std::span<LevelCell>(reinterpret_cast<LevelCell*>(m.bytes.data()+grid),size_t(width)*height)};
+        const auto blocked=doorAndLiftCells(m),lifts=doorAndLiftCells(m,false);   /* the way there may go through doors (the player opens them), not lifts */
+        auto floorAt=[&](unsigned c){return floorHeight(level,(c%width)*512+256,(c/width)*512+256);};
+        auto open=[&](unsigned c){const unsigned attr=m.b(grid+c*16+10);if(lifts[c]||(attr>=20&&attr<53))return false;   /* walls and objects (20-44), pushers (45-52) */
+            if(blocked[c])return true;   /* a door: shut, its ceiling is down at its floor */
+            return ceilingHeight(level,(c%width)*512+256,(c/width)*512+256)-floorAt(c)>=768;};   /* room to stand: the player's eye height */
+        std::vector<int> steps(size_t(width)*height,-1);std::vector<unsigned> q{start};steps[start]=0;eliteReach=0;
+        for(size_t h=0;h<q.size();++h){const unsigned c=q[h],cx=c%width,cz=c/width;const int floor=floorAt(c);
+            for(auto [dx,dz]:{std::pair{1,0},{-1,0},{0,1},{0,-1}}){const int nx=int(cx)+dx,nz=int(cz)+dz;if(nx<0||nz<0||nx>=int(width)||nz>=int(height))continue;const unsigned n=unsigned(nz)*width+unsigned(nx);
+                if(steps[n]>=0||!open(n)||std::abs(floorAt(n)-floor)>256)continue;steps[n]=steps[c]+1;q.push_back(n);}}
+        eliteReach=unsigned(q.size());
+        auto seen=[&](unsigned c){const double x0=player.position[0]+m.w(0xa0c34),z0=player.position[2]+m.w(0xa0c36),x1=(c%width)*512+256.,z1=(c/width)*512+256.;
+            const int n=std::max(1,int(std::hypot(x1-x0,z1-z0)/128));for(int i=1;i<n;++i){const int x=int(x0+(x1-x0)*i/n)>>9,z=int(z0+(z1-z0)*i/n)>>9;
+                if(x<0||z<0||x>=int(width)||z>=int(height))return false;const unsigned at=unsigned(z)*width+unsigned(x);const unsigned attr=m.b(grid+at*16+10);if(blocked[at]||(attr>=20&&attr<45))return false;}
+            return true;};
+        auto free=[&](unsigned c){return steps[c]>0&&!blocked[c]&&!m.b(grid+c*16+12);};
+        for(auto [closest,furthest]:{std::pair{EliteNear,EliteFar},{6u,1000u}}){std::vector<EliteDrop> drops;
+            for(unsigned c=0;c<steps.size();++c){if(steps[c]<int(closest)||steps[c]>int(furthest)||!free(c)||seen(c))continue;const unsigned cx=c%width,cz=c/width;
+                for(auto [dx,dz]:{std::pair{1,0},{-1,0},{0,1},{0,-1}}){const int nx=int(cx)+dx,nz=int(cz)+dz;if(nx<0||nz<0||nx>=int(width)||nz>=int(height))continue;const unsigned n=unsigned(nz)*width+unsigned(nx);if(free(n)){drops.push_back({c,n});break;}}}
+            if(!drops.empty())return drops[pick%drops.size()];}
+        return {};
+    }
+    bool eliteSpawn(trilogy::original::PlayerControlMemory m){
+        const unsigned count=m.w(0x2365f0),head=m.d(0x2365d8);if(count!=eliteBase+eliteSquads*2||count+2>255||!head||!m.d(head+200))return false;   /* room in the table, two free enemy slots */
+        const auto drop=eliteDrop(m,eliteRandom(200+eliteSquads));if(!drop)return false;
+        const unsigned kind=14,width=m.w(0xa0c30);   /* alien handlers, always */
+        if(m.d(0x2365d4)!=EliteTable){std::memmove(m.bytes.data()+EliteTable,m.bytes.data()+m.d(0x2365d4),size_t(count)*20);m.d(0x2365d4,EliteTable);m.d(0xa0c48,EliteTable);}
+        enemies->preloadSurvivalEnemy(kind);
+        const int px=(player.position[0]+m.w(0xa0c34))>>9,pz=(player.position[2]+m.w(0xa0c36))>>9;
+        for(unsigned j=0;j<2;++j){const unsigned cell=j?drop->second:drop->first,index=count+j,r=EliteTable+index*20,x=cell%width,z=cell/width;
+            for(unsigned b=0;b<20;++b)m.b(r+b,explorer_survival::kTemplates[kind][b]);
+            static constexpr int fx[]={0,1,1,1,0,-1,-1,-1},fz[]={-1,-1,0,1,1,1,0,-1};unsigned facing=0;int best=INT_MIN;for(unsigned f=0;f<8;++f){const int dot=fx[f]*(px-int(x))+fz[f]*(pz-int(z));if(dot>best){best=dot;facing=f;}}
+            m.b(r+1,x);m.b(r+2,z);m.b(r+4,facing);m.b(r+6,255);m.b(r+7,0);m.b(r+8,0);
+            m.w(0x2365f0,index+1);m.w(0xa0c1a,index+1);
+            const unsigned e=enemies->spawnExtraEnemy(index);if(!e)return false;
+            const int health=m.s(e+0x58);m.w(e+0x58,std::uint16_t(std::min(32767,health*3)));m.w(e+0x5e,EliteSpeed);
+            m.b(e+0x6c,m.b(e+0x6c)|2);m.w(e+0x52,0);previousEnemies.erase(e);}
+        return true;
+    }
+    // What a dead elite leaves: ammunition for the gun you own (pistol aside) that is emptiest for its size - shotgun shells
+    // of 100, the pulse rifle's and smartgun's rounds and nine spare clips of 100, the flamethrower's 500 of fuel; pistol
+    // clips if you own none of them.
+    explorer_survival::Item eliteSupply(){
+        auto m=mem();const unsigned have[]={0,m.w(0xa0ac2)*1000u/100,(m.w(0xa0ac4)+m.w(0xa0ac6)*100u)*1000/1000,(m.w(0xa0acc)+m.w(0xa0ace)*100u)*1000/1000,m.w(0xa0aca)*1000u/500};
+        static constexpr explorer_survival::Item supply[]={{9,15,1},{10,20,0},{11,50,1},{14,50,1},{13,100,0}};
+        unsigned best=0;for(unsigned w=1;w<5;++w)if(hud.owns(w)&&(!best||have[w]<have[best]))best=w;return supply[best];
+    }
+    void eliteLeave(unsigned cx,unsigned cz){const auto item=eliteSupply();const unsigned width=m_width(),height=m_height();
+        for(int ring=0;ring<=1;++ring)for(int dz=-ring;dz<=ring;++dz)for(int dx=-ring;dx<=ring;++dx){const int x=int(cx)+dx,z=int(cz)+dz;if(x<0||z<0||x>=int(width)||z>=int(height))continue;
+            const unsigned attr=mem().b(mem().d(0xa0c40)+(unsigned(z)*width+unsigned(x))*16+10);if(attr>=20&&attr<45)continue;if(explorerSurvivalDrop(*this,item,unsigned(x),unsigned(z),120))return;}}
+    unsigned m_width(){return mem().w(0xa0c30);}unsigned m_height(){return mem().w(0xa0c32);}
+    void eliteTick(){
+        if(!enemies)return;enemies->elites.clear();if(!eliteSquads&&!eliteMost())return;auto m=mem();
+        const unsigned members=eliteSquads*2;std::vector<unsigned> found(members,0);
+        for(auto e:enemies->active()){const unsigned record=m.b(e+0x77),kind=m.b(e+0x74);if(record>=eliteBase&&record<eliteBase+members&&kind>=11&&kind<=14)found[record-eliteBase]=e;}
+        for(unsigned i=0;i<members;++i){const unsigned e=found[i];if(e)enemies->elites.push_back(e);
+            if(e&&!(m.s(e+0x58)<=0&&m.b(e+0x6f)>=7)){m.d(e+0x68,m.d(e+0x68)>3?m.d(e+0x68)-3:0);m.b(e+0x6c,m.b(e+0x6c)|2);m.w(e+0x52,0);if(!m.b(e+0x6f))m.b(e+0x6f,2);continue;}   /* never gives up the hunt */
+            if(eliteCounted&(1u<<i))continue;eliteCounted|=1u<<i;   /* dead (or its body gone): its kill comes off the count, and it leaves ammunition */
+            const unsigned record=m.d(0x2365d4)+(eliteBase+i)*20,counter=0xa0ae6+m.b(record)*2;if(m.w(counter))m.w(counter,m.w(counter)-1);
+            if(e)eliteLeave(unsigned(m.s(e)+m.w(0xa0c34))>>9,unsigned(m.s(e+4)+m.w(0xa0c36))>>9);else eliteLeave(m.b(record+1),m.b(record+2));}
+        if(eliteSquads>=eliteMost()||menu.open||mission.briefing||mission.complete||!player.health)return;
+        if(eliteClock&&--eliteClock)return;
+        if(eliteSpawn(m)){++eliteSquads;eliteClock=eliteDelay(eliteSquads);}else eliteClock=10*30;   /* no room or nowhere hidden yet: try again in 10 seconds */
+    }
+    void praetorianTick(){
+        if(!enemies)return;enemies->praetorians.clear();if(praetorianRecords.empty())return;auto m=mem();
+        auto ours=[&](unsigned e){return m.b(e+0x74)==7&&std::find(praetorianRecords.begin(),praetorianRecords.end(),m.b(e+0x77))!=praetorianRecords.end();};
+        for(auto e:enemies->active())if(ours(e))enemies->praetorians.push_back(e);   /* drawn as the Praetorian (ExplorerEnemies::praetorianFrame) */
+        for(auto e:enemies->active())if(ours(e)&&m.w(e+0xb4)!=PraetorianScale&&m.s(e+0x58)>0){
+            m.w(e+0xb4,PraetorianScale);m.w(e+0x58,std::uint16_t(praetorianHealth(m)));enemies->preloadSurvivalEnemy(7);enemies->activateSurvivalQueen(e);}
+    }
     void randomiseLevel(trilogy::original::PlayerControlMemory m){
         if(!randomised||coopGame||g_survival.active||isolationStage)return;
         std::uint32_t s=randomSeed^2166136261u;for(char c:mission.sourceCode)s=(s^std::uint8_t(c))*16777619u;if(!s)s=1;
@@ -1300,10 +1457,37 @@ struct Scene {
         const unsigned base=m.d(0xa0c48),count=m.w(0xa0c1a);
         for(unsigned i=0;i<count;++i){const unsigned rec=base+i*20;const unsigned kind=m.b(rec);
             if(!inPool(kind)||m.b(rec+7)!=m.b(rec+8))continue;
-            const unsigned chosen=pool[next()%std::size(pool)];
+            const unsigned draw=next();if(!(randomShuffle&ExplorerMenu::RandomEnemies))continue;
+            constexpr unsigned char aliens[]={2,3,4,5,6},humans[]={11,12,13,14};   /* Enemies: Aliens only / Humanoids only (the shooters: guards, soldiers, synthetics, handlers) */
+            const bool huggers=(randomShuffle&(ExplorerMenu::RandomAliens|ExplorerMenu::RandomHumans))==(ExplorerMenu::RandomAliens|ExplorerMenu::RandomHumans);
+            const unsigned chosen=huggers?2u:randomShuffle&ExplorerMenu::RandomAliens?aliens[draw%std::size(aliens)]:randomShuffle&ExplorerMenu::RandomHumans?humans[draw%std::size(humans)]:pool[draw%std::size(pool)];   /* drawn either way: the same seed gives the same items with enemies on or off */
             m.b(rec,std::uint8_t(chosen));m.b(rec+5,explorer_survival::kTemplates[chosen][5]);for(unsigned j=10;j<20;++j)m.b(rec+j,explorer_survival::kTemplates[chosen][j]);
             if(std::find(targets.begin(),targets.end(),kind)!=targets.end())added.push_back(chosen);}
         for(auto k:added)if(std::find(mission.kinds.begin(),mission.kinds.end(),k)==mission.kinds.end())mission.kinds.push_back(k);
+        // Facehuggers only (enrique16ish's idea, 2026-12-20): every crate also hides a facehugger, as the original's hugger crates
+        // do - a new waiting record (+7 0, +8 1) linked from the crate (flag 2, link +6), which crateEnemy lets out when it
+        // breaks. A crate's pickup moves to its second slot (+7), which a broken crate drops as well; a crate with both slots
+        // full keeps them. populateLevelEnemies counts each toward the level's facehuggers, so 100% stays in reach. The table moves
+        // to EliteTable for room, as eliteSpawn does; eliteLevel runs after this, so elites still come after the new records.
+        if(randomShuffle&ExplorerMenu::RandomEnemies&&(randomShuffle&(ExplorerMenu::RandomAliens|ExplorerMenu::RandomHumans))==(ExplorerMenu::RandomAliens|ExplorerMenu::RandomHumans)){
+            const unsigned raw=m.d(0xa0c58),objects=m.w(0xa0c1e);unsigned total=m.w(0xa0c1a);
+            if(m.d(0xa0c48)!=EliteTable){std::memmove(m.bytes.data()+EliteTable,m.bytes.data()+m.d(0xa0c48),size_t(total)*20);m.d(0xa0c48,EliteTable);m.d(0x2365d4,EliteTable);}
+            for(unsigned i=0;i<objects&&total+1+4<=255;++i){const unsigned o=raw+i*16;
+                if(m.b(o+2)!=25||(m.b(o+3)&2)||(m.b(o+6)!=255&&m.b(o+7)!=255))continue;
+                if(m.b(o+6)!=255)m.b(o+7,m.b(o+6));
+                const unsigned r=EliteTable+total*20;for(unsigned b=0;b<20;++b)m.b(r+b,explorer_survival::kTemplates[2][b]);
+                m.b(r+1,m.b(o));m.b(r+2,m.b(o+1));m.b(r+4,0);m.b(r+6,255);m.b(r+7,0);m.b(r+8,1);
+                m.b(o+3,m.b(o+3)|2);m.b(o+6,total);++total;}
+            m.w(0xa0c1a,total);}
+        // Enemy speed (Randomiser): the record's speed word (bytes 14-15, the constructor's +0x5e that the move routine 0x3298c
+        // takes) scaled before the level's enemies are built, so only how fast they move changes. Its own random stream, so a
+        // seed's layout is the same whatever this is set to. Hosts (kind 10 keep their chestburster's record there) and
+        // vents/steam (16-19) are left alone; elite squads keep EliteSpeed.
+        if(const unsigned speedMode=(randomShuffle>>9)&3){std::uint32_t q=s^0x5eed0f57u;if(!q)q=1;auto roll=[&]{q^=q<<13;q^=q>>17;q^=q<<5;return q;};
+            for(unsigned i=0,table=m.d(0xa0c48),total=m.w(0xa0c1a);i<total;++i){const unsigned rec=table+i*20,kind=m.b(rec),speed=m.w(rec+14);const unsigned draw=roll();
+                if(kind<2||kind==10||kind>14||!speed)continue;   /* as Death March: not eggs, hosts or vents */
+                const double scale=speedMode==1?1.5:speedMode==2?.75:.75+(draw%76)/100.;
+                m.w(rec+14,std::uint16_t(std::clamp<long>(std::lround(speed*scale),1,200)));}}
         // Items, the TRRando way: everything is shuffled, but nothing can softlock the run.
         // ID tags (what tag missions count) only go where an item lies from the start outside a secret area,
         // and the campaign's first level always holds the shotgun, pulse rifle, flamethrower and smartgun.
@@ -1314,10 +1498,12 @@ struct Scene {
         auto openSpot=[&](unsigned rec){const unsigned cell=m.d(0xa0c40)+(m.b(rec+1)*m.w(0xa0c30)+m.b(rec))*16;return !m.b(rec+6)&&!m.b(cell+5);};
         std::vector<unsigned> loose,tags;
         for(unsigned i=0;i<pickCount;++i){const unsigned rec=pickBase+i*8,kind=m.b(rec+2);if(kind==15)tags.push_back(rec);else if(kind!=5&&kind!=7&&kind<28)loose.push_back(rec);}
+        if(randomShuffle&ExplorerMenu::RandomItems){
         for(size_t i=loose.size();i>1;--i)swapItem(loose[i-1],loose[next()%i]);
         for(auto& tag:tags){std::vector<unsigned> spots;for(auto rec:loose)if(openSpot(rec))spots.push_back(rec);if(spots.empty())break;
             const unsigned spot=spots[next()%spots.size()];swapItem(tag,spot);std::replace(loose.begin(),loose.end(),spot,tag);tag=spot;}
-        if(mission.index==randomStart){
+        }
+        if(mission.index==randomStart&&(randomShuffle&ExplorerMenu::RandomWeapons)){
             constexpr unsigned char weapon[][3]={{1,10,2},{2,90,2},{3,30,1},{4,250,2}};
             for(auto& w:weapon){bool placed=false;for(auto rec:loose)if(m.b(rec+2)==w[0]&&openSpot(rec))placed=true;if(placed)continue;
                 std::vector<unsigned> spots;for(auto rec:loose)if(openSpot(rec)&&m.b(rec+2)>4)spots.push_back(rec);if(spots.empty())break;
@@ -1330,8 +1516,8 @@ struct Scene {
     void restart(){if(isolationStage){startIsolation(isolationStage);return;}if(g_survival.active||!g_survival.cfg.map.empty()){explorerSurvivalStart(*this,g_survival.cfg.queensRevenge());return;}   /* a Survival run that just ended (died, won) restarts as itself - not as the campaign map of its code */auto saved=entryInventory;auto selected=entryWeapon;auto code=mission.sourceCode;auto it=std::find_if(physicalLevels.begin(),physicalLevels.end(),[&](auto& p){return p.stem().string()=="L"+code+"LEV";});if(it!=physicalLevels.end())level=*it;load();inventory(saved,selected);mission.briefing=true;}
     void checkpoint(unsigned slot,bool save){if(coopGame)throw std::runtime_error("Co-op runs do not use solo save slots.");
         auto dir=checkpointDirectory.empty()?root/"decompilation/user/saves":checkpointDirectory;auto path=dir/("slot"+std::to_string(slot+1)+".sav");
-        if(save){if(!mission.complete||!mission.eligible())throw std::runtime_error("Progress can only be saved after passing a mission.");if(!player.health)throw std::runtime_error("Restart the mission before saving a checkpoint.");std::filesystem::create_directories(dir);auto temp=path;temp+=".tmp";std::ofstream f(temp,std::ios::trunc);if(!f)throw std::runtime_error("Cannot write checkpoint");auto next=mission.nextCode();f<<"TRILOGY_NATIVE_PROGRESS 2 "<<(next.empty()?mission.sourceCode:next)<<" "<<difficulty<<" "<<hud.selected()<<" "<<(next.empty()?1:0)<<"\n";for(auto byte:inventory())f<<unsigned(byte)<<" ";f<<"\n";if(randomised)f<<"randomised "<<randomSeed<<"\nstart "<<randomStart<<"\n";if(nightmare)f<<"nightmare 1\n";f.close();if(!f||!MoveFileExW(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))throw std::runtime_error("Cannot finish checkpoint save");menu.message=L"Progress and carried loot saved.";return;}
-        auto saved=explorerReadCheckpoint(path);if(!saved)throw std::runtime_error("This slot has no valid native progress save.");randomised=saved->randomised;randomSeed=saved->seed;randomStart=saved->start;nightmare=saved->nightmare;auto& code=saved->code;auto mode=saved->difficulty,selected=saved->weapon,finished=saved->finished;auto& data=saved->inventory;auto it=std::find_if(physicalLevels.begin(),physicalLevels.end(),[&](auto& p){return p.stem().string()=="L"+code+"LEV";});if(it==physicalLevels.end())throw std::runtime_error("The saved mission is not installed.");difficulty=mode;menu.difficulty=mode;menu.difficultyLocked=true;if(!menu.root.empty())menu.persist();level=*it;load();inventory(data,selected);mission.briefing=!finished;mission.complete=finished!=0;menu.open=false;menu.hasGame=true;if(!finished&&(code=="211"||code=="311"))queueMovie(code=="211"?"S1_2":"S2_3");
+        if(save){if(!mission.complete||!mission.eligible())throw std::runtime_error("Progress can only be saved after passing a mission.");if(!player.health)throw std::runtime_error("Restart the mission before saving a checkpoint.");std::filesystem::create_directories(dir);auto temp=path;temp+=".tmp";std::ofstream f(temp,std::ios::trunc);if(!f)throw std::runtime_error("Cannot write checkpoint");auto next=mission.nextCode();f<<"TRILOGY_NATIVE_PROGRESS 2 "<<(next.empty()?mission.sourceCode:next)<<" "<<difficulty<<" "<<hud.selected()<<" "<<(next.empty()?1:0)<<"\n";for(auto byte:inventory())f<<unsigned(byte)<<" ";f<<"\n";if(randomised)f<<"randomised "<<randomSeed<<"\nstart "<<randomStart<<"\nshuffle "<<randomShuffle<<"\n";if(nightmare)f<<"nightmare 1\n";f.close();if(!f||!MoveFileExW(temp.c_str(),path.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH))throw std::runtime_error("Cannot finish checkpoint save");menu.message=L"Progress and carried loot saved.";return;}
+        auto saved=explorerReadCheckpoint(path);if(!saved)throw std::runtime_error("This slot has no valid native progress save.");randomised=saved->randomised;randomSeed=saved->seed;randomStart=saved->start;randomShuffle=saved->shuffle;nightmare=saved->nightmare;auto& code=saved->code;auto mode=saved->difficulty,selected=saved->weapon,finished=saved->finished;auto& data=saved->inventory;auto it=std::find_if(physicalLevels.begin(),physicalLevels.end(),[&](auto& p){return p.stem().string()=="L"+code+"LEV";});if(it==physicalLevels.end())throw std::runtime_error("The saved mission is not installed.");difficulty=mode;menu.difficulty=mode;menu.difficultyLocked=true;if(!menu.root.empty())menu.persist();level=*it;load();inventory(data,selected);mission.briefing=!finished;mission.complete=finished!=0;menu.open=false;menu.hasGame=true;if(!finished&&(code=="211"||code=="311"))queueMovie(code=="211"?"S1_2":"S2_3");
     }
 
     // Save states (Options > Save anywhere; off by default, so the original end-of-mission saving stays as it was).
@@ -1356,7 +1542,7 @@ struct Scene {
         unsigned header[3]{};f.read(reinterpret_cast<char*>(header),sizeof header);
         if(!f||header[0]!=explorer_state::Magic||!explorer_state::readable(header[1])||header[2]>(1u<<26))return info;
         std::vector<unsigned char> blob(header[2]);f.read(reinterpret_cast<char*>(blob.data()),blob.size());if(!f)return info;
-        try{trilogy::coop::Reader r{blob};r.text();r.text();r.pod<unsigned>();if(header[1]>=3){r.pod<unsigned>();r.pod<std::uint32_t>();r.pod<unsigned>();r.pod<unsigned>();}info.label=explorer_state::text(r);info.valid=true;}catch(const std::exception&){}
+        try{trilogy::coop::Reader r{blob};r.text();r.text();r.pod<unsigned>();if(header[1]>=3){r.pod<unsigned>();r.pod<std::uint32_t>();r.pod<unsigned>();r.pod<unsigned>();}if(header[1]>=4)for(unsigned k=0;k<6;++k)r.pod<unsigned>();info.label=explorer_state::text(r);info.valid=true;}catch(const std::exception&){}
         return info;
     }
     void saveState(unsigned slot){
@@ -1373,7 +1559,7 @@ struct Scene {
     }
     trilogy::coop::Writer stateBlob()const{
         namespace s=explorer_state;trilogy::coop::Writer w;
-        w.text(fs::relative(level,root).generic_string());w.text(mission.sourceCode);w.pod(difficulty);w.pod(unsigned(randomised));w.pod(randomSeed);w.pod(unsigned(nightmare));w.pod(randomStart);
+        w.text(fs::relative(level,root).generic_string());w.text(mission.sourceCode);w.pod(difficulty);w.pod(unsigned(randomised));w.pod(randomSeed);w.pod(unsigned(nightmare));w.pod(randomStart);w.pod(randomShuffle);w.pod(eliteBase);w.pod(eliteSquads);w.pod(eliteClock);w.pod(eliteCounted);w.pod(eliteQuota);
         s::text(w,mission.sourceCode.size()==3?std::wstring(1,wchar_t(mission.sourceCode[0]))+L"."+wchar_t(mission.sourceCode[1])+L"."+wchar_t(mission.sourceCode[2])+L" "+mission.title:mission.title);
         w.pod(player);w.pod(acceleration);w.pod(yaw);w.pod(pitch);w.pod(steps);w.pod(footstepClock);w.pod(footsteps);w.pod(muzzleTicks);
         w.pod(swayPhase);w.pod(swayAmount);w.pod(mission.remaining);w.pod(entryInventory);w.pod(entryWeapon);w.pod(levelIndex);w.pod(heightState);w.pod(heightTarget);w.pod(fallFrom);
@@ -1400,13 +1586,22 @@ struct Scene {
         unsigned size=0;f.read(reinterpret_cast<char*>(&size),sizeof size);
         if(!f||size!=memory.size())throw std::runtime_error("This save state is damaged");
         std::vector<unsigned char> saved(size);f.read(reinterpret_cast<char*>(saved.data()),size);if(!f)throw std::runtime_error("This save state is damaged");
+        if(!menu.hasGame){applyState(slot,header[1],blob,saved);return;}
+        /* a state that fails part-way (damaged, or from a test build) must not leave the game half-loaded: keep the game being
+           played in memory, and put it back before reporting the error */
+        const auto rescue=stateBlob().data;const auto rescueMemory=memory;const bool locked=menu.difficultyLocked;
+        try{applyState(slot,header[1],blob,saved);}
+        catch(...){try{applyState(slot,explorer_state::Version,rescue,rescueMemory);menu.difficultyLocked=locked;notice.clear();noticeTicks=0;}catch(...){}throw;}
+    }
+    void applyState(unsigned slot,unsigned version,const std::vector<unsigned char>& blob,const std::vector<unsigned char>& saved){
+        namespace s=explorer_state;
         trilogy::coop::Reader r{blob};
-        const auto relative=r.text(),code=r.text();const auto mode=r.pod<unsigned>();bool savedRandomised=false,savedNightmare=false;std::uint32_t savedSeed=0;unsigned savedStart=0;if(header[1]>=3){savedRandomised=r.pod<unsigned>()!=0;savedSeed=r.pod<std::uint32_t>();savedNightmare=r.pod<unsigned>()!=0;savedStart=r.pod<unsigned>();}s::text(r);
+        const auto relative=r.text(),code=r.text();const auto mode=r.pod<unsigned>();bool savedRandomised=false,savedNightmare=false;std::uint32_t savedSeed=0;unsigned savedStart=0;if(version>=3){savedRandomised=r.pod<unsigned>()!=0;savedSeed=r.pod<std::uint32_t>();savedNightmare=r.pod<unsigned>()!=0;savedStart=r.pod<unsigned>();}unsigned savedShuffle=15;std::array<unsigned,5> savedElites{};if(version>=4){savedShuffle=r.pod<unsigned>()&511;for(auto& v:savedElites)v=r.pod<unsigned>();}s::text(r);
         const auto path=root/fs::path(relative);
         if(relative.empty()||!fs::exists(path)||mode>2)throw std::runtime_error("The saved mission is not installed");
         // The level as normal, then the state over it.
         finishReplayRecording();
-        difficulty=mode;randomised=savedRandomised;randomSeed=savedSeed;nightmare=savedNightmare;randomStart=savedStart;menu.difficulty=mode;menu.difficultyLocked=true;level=path;load();
+        difficulty=mode;randomised=savedRandomised;randomSeed=savedSeed;nightmare=savedNightmare;randomStart=savedStart;randomShuffle=savedShuffle;menu.difficulty=mode;menu.difficultyLocked=true;level=path;load();eliteBase=savedElites[0];eliteSquads=savedElites[1];eliteClock=savedElites[2];eliteCounted=savedElites[3];eliteQuota=savedElites[4];
         std::copy(saved.begin(),saved.end(),memory.begin());   // into the same buffer: the game's parts all point at it
         player=r.pod<WorldPlayerState>();acceleration=r.pod<PlayerMovementState>();yaw=r.pod<int>();pitch=r.pod<int>();steps=r.pod<unsigned>();
         footstepClock=r.pod<unsigned>();footsteps=r.pod<unsigned>();muzzleTicks=r.pod<unsigned>();swayPhase=r.pod<double>();swayAmount=r.pod<double>();
@@ -1418,7 +1613,8 @@ struct Scene {
         hud.networkState(r.pod<ExplorerHud::NetworkState>());
         const auto phase=lighting.phase;lighting.loadState(r);if(lighting.phase!=phase){ps1Lighting.load(level,root,int(lighting.phase));}
         ps1Lighting.networkRecords(r.list<std::array<unsigned char,28>>(256));
-        enemies->loadState(r);logic.loadState(r);objects.loadState(r);pickups.loadState(r);doors.loadState(r);r.end();
+        const auto mapPanels=logic.panels;enemies->loadState(r);logic.loadState(r);objects.loadState(r);pickups.loadState(r);doors.loadState(r);r.end();
+        logic.panels=mapPanels;   /* panels as this map places them, not the state's copy: their list holds only map facts (each panel's on/off is in memory, restored above), so a state from an older version or another copy can never lose or move one (issue 76) */
         if(mission.sourceCode!=code)throw std::runtime_error("This save state does not match its mission");mission.briefing=false;mission.complete=false;exitFading=false;exitFadeTicks=0;
         heightState=0;firing=false;grenadeRequested=false;useRequested=false;previousPosition=player.position;previousEnemies.clear();
         previousSwayPhase=swayPhase;previousSwayAmount=swayAmount;crosshairSpread=previousCrosshairSpread=0;damageFlash=previousDamageFlash=0;flashHealth=flashArmor=-1;
@@ -1452,7 +1648,7 @@ struct Scene {
         if(arriveTicks&&!menu.open&&!mission.briefing&&!mission.complete&&!hasMovies())return 255*(ArriveFadeTicks-std::min(arriveTicks,ArriveFadeTicks))/ArriveFadeTicks;
         return 255;
     }
-    void tick(double forward,double strafe,bool sprint=false){if(coopGame&&!coopDriving){if(coopTick)coopTick(forward,strafe,sprint);return;}if(hasMovies()||g_survival.introTicks)return;
+    void tick(double forward,double strafe,bool sprint=false){menu.lockPvp(coopVersus);if(coopGame&&!coopDriving){if(coopTick)coopTick(forward,strafe,sprint);return;}if(hasMovies()||g_survival.introTicks)return;praetorianTick();eliteTick();
         if(!player.health&&!menu.open){if(coopGame)return;
             // The PlayStation's death, frame for frame (DuckStation): the frame it dies the view stays; then it sinks 12 a frame
             // (0x8003bbf8, eye 768 to 384); one frame after it reaches the floor the game fades to black, 256 a frame to 4352
@@ -1466,7 +1662,7 @@ struct Scene {
             previousPosition=player.position;previousEnemies.clear();if(enemies){auto before=mem();for(auto e:enemies->active())previousEnemies[e]={static_cast<short>(before.s(e)),static_cast<short>(before.s(e+2)),static_cast<short>(before.s(e+4))};}
             if(enemies)enemies->tick(player.position,0);player.health=0;return;}
         if((!coopGame&&menu.open)||mission.briefing||mission.complete){grenadeRequested=false;return;}
-        if(arriveTicks)--arriveTicks;
+        if(arriveTicks&&!coopGame)--arriveTicks;   /* co-op and Deathmatch: counted by the clock (ExplorerCoopRuntime::frame), not once per player */
         if(isolationStage==4&&isolationQueen&&!exitFading&&mem().s(isolationQueen+0x58)<=0){
             if(!queenDownTicks){notice=L"THE QUEEN IS DEAD - EXTRACTION INBOUND";noticeTicks=120;}
             if(++queenDownTicks>=90&&!exterminationBlocker()){exitFading=true;exitFadeTicks=0;firing=false;}
@@ -1491,7 +1687,7 @@ struct Scene {
         hud.showItemTimers=menu.itemTimers;   /* issue 71 */
         {const bool wacky=!isolationStage&&!coopGame&&!g_survival.active;if(enemies){enemies->rocketMan=wacky&&menu.rocketMan;enemies->explodingCorpses=wacky&&menu.explodingCorpses;enemies->knockbackParty=wacky&&menu.knockbackParty;}if(audio)audio->chipmunk(menu.chipmunk);}   // wacky cheats (Cheats page)
         auto m=mem();m.b(0x94b9c,(m.b(0x94b9c)&~36)|(!isolationStage&&!coopGame&&!g_survival.active&&menu.godMode?4:0)|((!isolationStage&&!coopGame&&!g_survival.active&&menu.infiniteAmmo)||activeSurvivalSkull(InfiniteAmmoSkull)?32:0));if(coopWorld&&mission.tick()){beginExit(true);return;}if(coopWorld){auto oldPhase=lighting.phase;int alarm=lighting.tick();if(oldPhase!=lighting.phase)ps1Lighting.load(level,root,int(lighting.phase));ps1Lighting.tick((steps*1664525u+1013904223u)^(steps*22695477u>>8));if(alarm>=0)audio->play(unsigned(alarm),.5f);}if(noticeTicks)--noticeTicks;if(isolationStage)tickExterminationRevive();if(useRequested&&isolationStage){if(useIsolation()){useRequested=false;reloadIfNothingUsed=false;return;}if(isolationUsed){useRequested=false;reloadIfNothingUsed=false;}}if(useRequested){auto used=logic.use(m,doors,player.position[0],player.position[1],player.position[2],yaw);if(!used.empty()){notice=used;noticeTicks=60;}else if(reloadIfNothingUsed&&player.health)hud.reload();   // the shared Use/Reload button: nothing to use, so reload
-            useRequested=false;}reloadIfNothingUsed=false;if(coopWorld){doors.tick(m,player.position[0],player.position[2],[this](const ExplorerDoor& d){if(!coopGame)return false;auto& other=coopMarines[1-coopLocal];return other.health&&std::hypot(double(other.position[0]-d.x),double(other.position[2]-d.z))<1024;});}
+            useRequested=false;}reloadIfNothingUsed=false;if(coopWorld){doors.tick(m,player.position[0],player.position[2],[this](const ExplorerDoor& d){if(!coopGame)return false;for(unsigned id=0;id<coopMarines.size();++id){auto& other=coopMarines[id];if(id!=coopLocal&&(coopVersus||id==1-coopLocal)&&other.health&&std::hypot(double(other.position[0]-d.x),double(other.position[2]-d.z))<1024)return true;}return false;});}
         if(activeSurvivalSkull(InfiniteAmmoSkull)){
             constexpr unsigned ammunition[]={0xa0abe,0xa0ac2,0xa0ac4,0xa0acc,0xa0aca};
             for(unsigned weapon=0;weapon<5;++weapon)if(hud.owns(weapon))
@@ -1562,12 +1758,12 @@ struct Scene {
         std::memcpy(m.bytes.data()+m.d(0xa0c40),cells.data(),cells.size()*sizeof(LevelCell));
         // 0x80020a10: the areas the player can see are those of the cell the camera stands in; an enemy notices only from them.
         if(enemies&&enemies->originalAreas)m.w(0xa0cc0,visibleAreas(m));
-        mission.visit(m.d(0xa0c40)+player.currentCell*16);for(unsigned axis=0;axis<3;++axis)m.w(0xa0a48+axis*2,player.position[axis]);m.w(0xa0ab8,player.health);m.w(0xa0ba2,yaw);m.w(0xa0ba8,-pitch);if(coopWorld){enemies->tickProjectiles();if(coopGame&&coopRestore)coopRestore();objects.tick();textureAnimation.tick(m,animatedTextures);}player.health=static_cast<unsigned short>(m.w(0xa0ab8));
+        mission.visit(m.d(0xa0c40)+player.currentCell*16);for(unsigned axis=0;axis<3;++axis)m.w(0xa0a48+axis*2,player.position[axis]);m.w(0xa0ab8,player.health);m.w(0xa0ba2,yaw);m.w(0xa0ba8,-pitch);if(coopWorld){if(worldFlash)--worldFlash;enemies->tickProjectiles();if(coopGame&&coopRestore)coopRestore();objects.tick();if(objects.destroyed!=flashDestroyed){if(objects.destroyed>flashDestroyed)worldFlash=1;flashDestroyed=objects.destroyed;}textureAnimation.tick(m,animatedTextures);}player.health=static_cast<unsigned short>(m.w(0xa0ab8));
         auto interaction=logic.tick(m,doors,player.position[0],player.position[1],player.position[2],coopWorld);if(!interaction.empty()){notice=interaction;noticeTicks=60;}
         if(!player.health)return;
         auto previousCollected=pickups.collected;auto collectedItem=pickups.tick(player.position[0],player.position[1],player.position[2]);if(pickups.collected!=previousCollected){if(isolationStage&&pickups.lastKind==20)enemies->healExterminationSquad();player.health=static_cast<unsigned short>(m.w(0xa0ab8));hud.syncAmmo();}if(!collectedItem.empty()){notice=collectedItem;noticeTicks=pickups.remainingTicks();}if(isolationStage&&pickups.collected!=previousCollected&&pickups.lastKind==15)exterminationTagFound();
         if(coopEnemyPass)enemies->tick(player.position,player.health);if(coopGame&&coopRestore)coopRestore();player.health=static_cast<unsigned short>(enemies->health());if(!player.health)return;
-        if(!coopGame||coopActor==0)audio->listener(float(player.position[0]),float(player.position[2]),float(yaw*2*Pi/4096));   /* co-op: the listener stays this PC's player (player 2's step moved it, silencing enemies far from player 2) */auto list=enemies->active();auto contacts=ExplorerHud::contacts(m,list,player.position,yaw);const auto blips=unsigned(std::count_if(contacts.begin(),contacts.end(),ExplorerHud::onTracker));int ping=hud.trackerSound(blips);if(ping>=0){if(coopSound)coopSound(unsigned(ping),false);   /* 0x800362f4: the contact ping is 1023 for one blip, 2047 for two, 4095 for three or more */if(!coopGame||coopActor==0)audio->play(unsigned(ping),ping==22?(blips>=3?1.f:blips==2?.5f:.25f):1.f);}
+        if(!coopGame||coopActor==0)audio->listener(float(player.position[0]),float(player.position[2]),float(yaw*2*Pi/4096));   /* co-op: the listener stays this PC's player (player 2's step moved it, silencing enemies far from player 2) */auto list=enemies->active();auto contacts=ExplorerHud::contacts(m,list,player.position,yaw);if(coopVersus&&versusContacts)versusContacts(coopActor,player.position,yaw,contacts);const auto blips=unsigned(std::count_if(contacts.begin(),contacts.end(),ExplorerHud::onTracker));int ping=hud.trackerSound(blips);if(ping>=0){if(coopSound)coopSound(unsigned(ping),false);   /* 0x800362f4: the contact ping is 1023 for one blip, 2047 for two, 4095 for three or more */if(!coopGame||coopActor==0||coopVersus)audio->play(unsigned(ping),ping==22?(blips>=3?1.f:blips==2?.5f:.25f):1.f);}
         if(grenadeRequested){grenadeRequested=false;if(hud.canSecondary()){
             // Extermination: the pulse rifle is all the squad carries, so its grenades go first and then the seismic charges.
             const auto ammo=mem();const bool pulse=hud.selected()==2&&!(isolationStage&&!ammo.w(0xa0ac8)&&ammo.w(0xa0ad0));
@@ -1576,7 +1772,7 @@ struct Scene {
             auto before=enemies->shots;enemies->fireWeapon(player.position,yaw,shotPitch(),hud.selected(),throwSpeed());
         if(activeSurvivalSkull(TriggerFingerSkull)&&hud.selected()==4&&enemies->shots!=before)
             enemies->fireWeapon(player.position,yaw,shotPitch(),4,throwSpeed());
-        if(enemies->shots!=before){muzzleTicks=2;hud.fire(false);if(hud.selected()==0)pistolRefire=10;if(menu.recoilOverdrive&&!isolationStage&&!coopGame&&!g_survival.active){constexpr unsigned kick[]={120,200,40,40,16};{int shoveYaw=yaw;if(hud.selected()==4&&(forward||strafe))shoveYaw=yaw+JetStrafeSign*int(std::lround(std::atan2(strafe,forward)*4096/6.283185307179586))+2048;   /* the flamethrower jet flies where your movement keys point; with none held, backwards */recoilShove(m,shoveYaw,kick[std::min(4u,unsigned(hud.selected()))]);}}}}   // Recoil overdrive cheat: pistol, shotgun, pulse rifle, smartgun, flamethrower
+        if(enemies->shots!=before){muzzleTicks=2;worldFlash=1;hud.fire(false);if(hud.selected()==0)pistolRefire=10;if(menu.recoilOverdrive&&!isolationStage&&!coopGame&&!g_survival.active){constexpr unsigned kick[]={120,200,40,40,16};{int shoveYaw=yaw;if(hud.selected()==4&&(forward||strafe))shoveYaw=yaw+JetStrafeSign*int(std::lround(std::atan2(strafe,forward)*4096/6.283185307179586))+2048;   /* the flamethrower jet flies where your movement keys point; with none held, backwards */recoilShove(m,shoveYaw,kick[std::min(4u,unsigned(hud.selected()))]);}}}}   // Recoil overdrive cheat: pistol, shotgun, pulse rifle, smartgun, flamethrower
         if(!firing||!hud.ammo||hud.reloadTicks)hud.stopFiring();
         {   // the damage flash (Options): a hit sets it, a bigger hit more, and it fades over about half a second
             previousDamageFlash=damageFlash;damageFlash*=.82;if(damageFlash<.01)damageFlash=0;
@@ -1595,11 +1791,15 @@ struct Scene {
         if(!coopGame||coopActor==0)audio->weaponLoopGain(hud.flameGain());
         std::memcpy(cells.data(),m.bytes.data()+m.d(0xa0c40),cells.size()*sizeof(LevelCell));
     }
-    void draw(HDC dc,int width,int height,ExplorerGpu* gpu=nullptr){
-        explorerFogScale=ExplorerMenu::drawDistanceScale(menu.drawDistance);if(gpu){gpu->setFogScale(float(explorerFogScale));gpu->setCrt(crtGameActive());}
+    void draw(HDC dc,int width,int height,ExplorerGpu* gpu=nullptr){menu.lockPvp(coopVersus);
+        explorerFogScale=ExplorerMenu::drawDistanceScale(menu.drawDistance);if(gpu){gpu->setFogScale(float(explorerFogScale));gpu->setCrt(crtGameActive());gpu->setScanlines(scanlineStrength());}
         {const std::array<int,5> wanted{menu.contrast,menu.gamma,menu.highlights,menu.midtones,menu.shadows};if(wanted!=gradeSettings){gradeSettings=wanted;gradeCurve=explorerGradeCurve(wanted[0],wanted[1],wanted[2],wanted[3],wanted[4]);gradeOn=!explorerGradeIdentity(wanted[0],wanted[1],wanted[2],wanted[3],wanted[4]);}
          if(gpu)gpu->setGrade(gradeCurve.data(),gradeOn);}
-        if(hasMovies()){movie.draw(dc,width,height);return;}
+        if(hasMovies()){movie.draw(dc,width,height);   /* the intro and other movies: how to skip them, along the bottom (playtest 2026-12-18) */
+            if(movie.skippable()&&width>0&&height>0){const double scale=std::max(1.,height/480.);const auto& words=ExplorerLanguage::current();
+             if(menu.usingController)explorerDrawPrompts(dc,pickupFont,{{0,words.translate(L"Skip")}},menu.playstationPrompts,width,height-int(34*scale),scale);
+             else{const std::wstring text=words.translate(L"Enter or click: Skip");const int tw=pickupFont.width(text,scale);pickupFont.draw(dc,text,(width-tw)/2,height-int(30*scale),scale,0xb0c8b8);}}
+            return;}
         if(width<=0||height<=0)return;
         // Graphics > Brightness: the paused game, live, with the page's panel over it.
         if(picturePreview()){menu.open=false;draw(dc,width,height,gpu);menu.open=true;menu.draw(dc,width,height);return;}
@@ -1776,8 +1976,18 @@ struct Scene {
         for(auto& panel:logic.panels){const unsigned model=panelModel(panel.kind,panel.index);appendModel(panelMeshes.at(model),panel.x,panel.y,panel.z,Pi-panel.rotation*Pi/4,panel.kind==32?1:.875,panel.kind==32?2:alienPanels?3:1,panel.kind==32?mem().s(0x320000+panel.index*40+12)*2*Pi/4096:0);}
         for(auto item:pickups.active()){unsigned kind=mem().b(item+32);auto mesh=pickupMeshes.find(kind);if(mesh==pickupMeshes.end())continue;auto m=mem();int scale=m.d(0x9cb74+kind*16);appendModel(mesh->second,m.s(item),m.s(item+2),m.s(item+4),m.w(item+18)*2*Pi/4096,std::clamp(scale/4096.0,.1,2.0),2);}
         for(auto p=mem().d(0x236300);p;p=mem().d(p+36)){auto m=mem();unsigned kind=m.b(p+30);if(kind!=12&&kind!=13&&kind!=19)continue;unsigned meshKind=kind==19?6:12;auto mesh=pickupMeshes.find(meshKind);if(mesh==pickupMeshes.end())continue;auto pos=m.d(p);int scale=m.d(0x9cb74+meshKind*16);appendModel(mesh->second,m.s(pos),m.s(pos+2),m.s(pos+4),m.w(p+18)*2*Pi/4096,std::clamp(scale/4096.0,.1,2.0),2);}
+        if(enemies){   // spent casings (PS1 0x80026d0c): the model turned by its two spin angles, the pistol's at half size
+            const double alpha=interpolate?renderAlpha:1.;
+            for(const auto& c:enemies->casings){auto mesh=pickupMeshes.find(c.shell?26u:27u);if(mesh==pickupMeshes.end())continue;
+                auto turn=[&](unsigned short from,unsigned short to){const int d=((int(to)-int(from)+2048)&4095)-2048;return (from+d*alpha)*2*Pi/4096;};
+                const double x=std::lerp(c.px,c.x,alpha),y=std::lerp(c.py,c.y,alpha),z=std::lerp(c.pz,c.z,alpha),a=turn(c.pax,c.ax),b=turn(c.pay,c.ay),scale=c.shell?1.:.5,ca=std::cos(a),sa=std::sin(a),cb=std::cos(b),sb=std::sin(b);
+                const int base=int(drawVertices.size());
+                for(auto v:mesh->second.vertices){const double ry=v.y*ca-v.z*sa,rz=v.y*sa+v.z*ca,rx=v.x*cb+rz*sb,rz2=-v.x*sb+rz*cb;drawVertices.push_back({x+rx*scale,y+ry*scale,z+rz2*scale});}
+                for(auto f:mesh->second.faces){f.atlas=2;for(auto& i:f.vertices)if(i>=0)i+=base;drawFaces.push_back(f);}
+            }
+        }
         // Original effect textures for the native steam/flame projectile pools.
-        for(auto p=mem().d(0x236300);p;p=mem().d(p+36)){auto m=mem();unsigned kind=m.b(p+30);if(kind!=14&&kind!=16&&kind!=17&&kind!=18)continue;unsigned age=32-std::min(32u,unsigned(m.b(p+28)));bool steam=kind==14||kind==18;double halfWidth=steam?64+age*3:64+age*2,halfHeight=steam?40+age*2:96+age*3;auto pos=m.d(p);double x=m.s(pos),y=m.s(pos+2),z=m.s(pos+4),angle=renderYaw*2*Pi/4096,dx=std::cos(angle)*halfWidth,dz=std::sin(angle)*halfWidth;int base=int(drawVertices.size());drawVertices.push_back({x-dx,y-halfHeight,z-dz});drawVertices.push_back({x+dx,y-halfHeight,z+dz});drawVertices.push_back({x+dx,y+halfHeight,z+dz});drawVertices.push_back({x-dx,y+halfHeight,z-dz});Face f{};f.vertices={base,base+1,base+2,base+3};f.model=true;f.atlas=4;f.texture=(steam?24:11)+std::min(5u,age/5);f.flags=steam?12:EffectGlow;drawFaces.push_back(f);}
+        for(auto p=mem().d(0x236300);p;p=mem().d(p+36)){auto m=mem();unsigned kind=m.b(p+30);if(kind!=16&&kind!=17)continue;   /* steam (14/18) is drawn as the PS1 draws it, after the sparks */unsigned age=32-std::min(32u,unsigned(m.b(p+28)));bool steam=kind==14||kind==18;double halfWidth=steam?64+age*3:64+age*2,halfHeight=steam?40+age*2:96+age*3;auto pos=m.d(p);double x=m.s(pos),y=m.s(pos+2),z=m.s(pos+4),angle=renderYaw*2*Pi/4096,dx=std::cos(angle)*halfWidth,dz=std::sin(angle)*halfWidth;int base=int(drawVertices.size());drawVertices.push_back({x-dx,y-halfHeight,z-dz});drawVertices.push_back({x+dx,y-halfHeight,z+dz});drawVertices.push_back({x+dx,y+halfHeight,z+dz});drawVertices.push_back({x-dx,y+halfHeight,z-dz});Face f{};f.vertices={base,base+1,base+2,base+3};f.model=true;f.atlas=4;f.texture=(steam?24:11)+std::min(5u,age/5);f.flags=steam?12:EffectGlow;drawFaces.push_back(f);}
         {auto m=mem();std::set<unsigned> live;for(auto p=m.d(0x236300);p;p=m.d(p+36)){if(m.b(p+30)!=15)continue;auto it=glassPieces.find(p);if(it==glassPieces.end())continue;live.insert(p);
             auto pos=m.d(p);const double x=m.s(pos),y=m.s(pos+2),z=m.s(pos+4);int base=int(drawVertices.size());
             const double scale=m.b(p+28)*64/4096.;   // the original scales a piece by its life left (0x80026ef0): ~1/2-3/4 size, shrinking away
@@ -1850,14 +2060,14 @@ struct Scene {
                 auto channel=[&](unsigned i){
                     if(nvActive)return i==1?235:170;
                     if(face.atlas==4)return 128;
-                    if(face.model&&face.atlas==2)return std::min(255,int(128*shade)+lamp);
+                    if(face.model&&face.atlas==2)return std::min(255,int((128*shade+lamp)*(worldFlash?FlashLight:1.)));
                     const auto value=lighting.active?std::clamp(alarm[i]*1.25*shade+4,4.,255.)
                         :std::clamp((m.b(light+i)*2+70)*shade+12,24.,210.);
-                    return std::min(255,int(value)+lamp);
+                    return std::min(255,int((value+lamp)*(worldFlash?FlashLight:1.)));
                 };
                 return RGB(channel(0),channel(1),channel(2));
             };
-            for(unsigned i=0;i<4;++i)if(face.vertices[i]>=0){auto point=projected[face.vertices[i]];point.u=uv[i][0];point.v=uv[i][1];if(faceLighting.active&&!face.model){auto rgb=faceLighting.color(face.sourceFace,i);for(unsigned c=0;c<3;++c)point.color[c]=rgb[c];}boostLight(point);input[inputCount++]=point;}            auto screenPoint=[&](const Point& v){
+            for(unsigned i=0;i<4;++i)if(face.vertices[i]>=0){auto point=projected[face.vertices[i]];point.u=uv[i][0];point.v=uv[i][1];if(faceLighting.active&&!face.model){auto rgb=faceLighting.color(face.sourceFace,i);for(unsigned c=0;c<3;++c)point.color[c]=rgb[c];}boostLight(point);if(worldFlash&&face.atlas!=4)for(unsigned c=0;c<3;++c)point.color[c]=std::min(255.0,point.color[c]*FlashLight);input[inputCount++]=point;}            auto screenPoint=[&](const Point& v){
                 return std::array{std::clamp(width*.5+v.x*focal/v.z,-100000.,100000.),
                                   std::clamp(height*.5-v.y*focal/v.z,-100000.,100000.)};
             };
@@ -1943,30 +2153,72 @@ struct Scene {
                 p.points={POINT{LONG(x-half),LONG(y+half)},POINT{LONG(x+half),LONG(y+half)},POINT{LONG(x+half),LONG(y-half)},POINT{LONG(x-half),LONG(y-half)}};
                 p.uv[0]={double(rect->x),double(rect->y+rect->height-1)};p.uv[1]={double(rect->x+rect->width-1),double(rect->y+rect->height-1)};p.uv[2]={double(rect->x+rect->width-1),double(rect->y)};p.uv[3]={double(rect->x),double(rect->y)};
                 for(unsigned i=0;i<4;++i){p.depths[i]=point.z;for(unsigned c=0;c<3;++c)p.colors[i][c]=color[c];}polygons.push_back(std::move(p));++lastImpactSparks;}
+            auto quad=[&](const ExplorerTextureRect* rect,double left,double top,double right,double bottom,double depth,std::array<unsigned char,3> color,bool translucent,unsigned page){
+                Polygon p;p.count=4;p.nativeLighting=true;p.fog=false;p.translucent=translucent;p.depth=depth;p.color=RGB(color[0],color[1],color[2]);p.texture=&effectTextures.pages.at(page);
+                p.points={POINT{LONG(left),LONG(bottom)},POINT{LONG(right),LONG(bottom)},POINT{LONG(right),LONG(top)},POINT{LONG(left),LONG(top)}};
+                p.uv[0]={double(rect->x),double(rect->y+rect->height-1)};p.uv[1]={double(rect->x+rect->width-1),double(rect->y+rect->height-1)};p.uv[2]={double(rect->x+rect->width-1),double(rect->y)};p.uv[3]={double(rect->x),double(rect->y)};
+                for(unsigned i=0;i<4;++i){p.depths[i]=depth;for(unsigned c=0;c<3;++c)p.colors[i][c]=color[c];}polygons.push_back(std::move(p));};
+            // Steam (PS1 0x80026550, kinds 14 and 18): one of the fireball frames 4-8 in the grey palette, picked at random each frame, grey
+            // life+65, half see-through; half-width and half-height 15000*table/depth (kind 18 stands the puff up), each less
+            // 0-7 less 3 pixels at random, so the plume churns. The PS1's 256 projection becomes this screen's focal.
+            static constexpr unsigned char steamWide[32]={10,10,8,7,7,7,7,6,6,6,6,6,6,6,5,5,5,5,5,5,5,5,5,5,5,5,5,5,8,8,8,8},
+                steamLow[32]={5,5,5,5,5,6,6,6,6,5,5,4,4,4,4,3,3,3,3,3,3,3,3,3,2,2,2,2,2,2,2,2},
+                steamFrame[36]={4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,4,5,5,5,5,6,6,6,6,7,7,7,7,8,8,8,8,8,8,8,8};
+            const double steamAlpha=interpolate?renderAlpha:1.;
+            for(auto q=m.d(0x236300);q;q=m.d(q+36)){const unsigned kind=m.b(q+30);if(kind!=14&&kind!=18)continue;const auto pos=m.d(q),vel=m.d(q+4);
+                const double back=1-steamAlpha;auto point=cameraPoint({m.s(pos)-m.s(vel)*back,m.s(pos+2)-m.s(vel+2)*back,m.s(pos+4)-m.s(vel+4)*back},camPos,renderYaw,renderPitch,renderRoll);
+                if(point.z<512||point.z>6144*explorerFogScale)continue;
+                unsigned seed=q*1664525u+steps*1013904223u;auto random=[&]{seed=seed*1103515245u+12345u;return (seed>>16)&0x7fffu;};
+                const unsigned life=std::min(31u,unsigned(m.b(q+28)));auto rect=effectTextures.rect(steamFrame[(random()&3)+32-life]);if(!rect)continue;
+                const int depth=std::max(1,int(point.z));int wide=int(steamWide[life])*15000/depth,low=int(steamLow[life])*15000/depth;if(kind==18)std::swap(wide,low);
+                const double unit=focal/256,halfX=std::max(0,wide-(int(random()&7)-3))*unit,halfY=std::max(0,low-(int(random()&7)-3))*unit;
+                const double x=width*.5+point.x*focal/point.z,y=height*.5-point.y*focal/point.z;
+                const unsigned char grey=nvActive?128:static_cast<unsigned char>(life+65);
+                const unsigned greyBank=rect->page/256*256+2;   /* 0x8002662c: the CLUT from 0x8009a2bc, EXPLGFX's third palette (a grey ramp), not the fireball's orange */
+                quad(rect,x-halfX,y-halfY,x+halfX,y+halfY,point.z,{grey,grey,grey},true,effectTextures.pages.contains(greyBank)?greyBank:rect->page);
+            }
+            // Landing splashes (PS1 0x8003f8c0, tables 0x800733c0/0x8007346c/0x80073518): splat frames 24-31, 2 ticks each,
+            // each texel 2048/256 of a world unit, anchored at the table's point; acid keeps only green of the 120 grey, blood
+            // only red, synthetic fluid all of it; the last three frames half see-through.
+            static constexpr unsigned char splashX[8]={7,11,10,11,11,12,12,8},splashY[8]={5,7,8,7,10,10,6,4};
+            if(enemies)for(const auto& splash:enemies->splashes){const unsigned frame=std::min(7u,splash.age>>1);auto rect=effectTextures.rect(24+frame);if(!rect)continue;
+                auto point=cameraPoint({double(splash.x),double(splash.y),double(splash.z)},camPos,renderYaw,renderPitch,renderRoll);
+                if(point.z<513||point.z>7680*explorerFogScale)continue;
+                const double texel=8*focal/point.z,x=width*.5+point.x*focal/point.z,y=height*.5-point.y*focal/point.z;
+                std::array<unsigned char,3> color{120,120,120};if(splash.kind==9)color[0]=color[2]=0;else if(splash.kind==8)color[1]=color[2]=0;
+                quad(rect,x-splashX[frame]*texel,y-splashY[frame]*texel,x+(double(rect->width)-splashX[frame])*texel,y+(double(rect->height)-splashY[frame])*texel,point.z,color,frame>=5,rect->page);
+            }
         }
         renderStages[1]=renderClock()-renderStarted;renderStarted=renderClock();
         // Host depth buffer masks original sprite pixels against the level.
         int depthScale=menu.renderQuality?1:2;int depthWidth=(width+depthScale-1)/depthScale,depthHeight=(height+depthScale-1)/depthScale;
+        if(!gpu&&menu.retroResolution==ExplorerMenu::RetroOriginal&&height>240){depthHeight=240;depthWidth=std::max(1,int(std::lround(width*240./height)));}   // Graphics > Render resolution (issue 74): the world at the original's 240 lines,
+        else if(!gpu&&menu.retroResolution&&menu.retroResolution<ExplorerMenu::RetroOriginal){const int divisor=int(ExplorerMenu::retroDivisor(menu.retroResolution));depthWidth=std::max(1,width/divisor);depthHeight=std::max(1,height/divisor);}   // or a whole fraction of the picture's size
+        const double depthSx=double(depthWidth)/width,depthSy=double(depthHeight)/height,wobbleStep=!gpu&&menu.ps1Wobble?height/240.:0;
         std::vector<float> depthBuffer(gpu?0:static_cast<size_t>(depthWidth)*depthHeight,1e30f);
         std::vector<unsigned> levelPixels(gpu?0:static_cast<size_t>(depthWidth)*depthHeight,0x00030707);
         if(!gpu){
         std::sort(polygons.begin(),polygons.end(),[](const auto& a,const auto& b){return a.additive!=b.additive?!a.additive:a.depth<b.depth;});
         for(auto& polygon:polygons)if(!polygon.translucent)for(unsigned i=1;i+1<polygon.count;++i){
-            auto a=polygon.points[0],b=polygon.points[i],c=polygon.points[i+1];for(auto point:{&a,&b,&c}){point->x/=depthScale;point->y/=depthScale;}double area=double(b.x-a.x)*(c.y-a.y)-double(b.y-a.y)*(c.x-a.x);if(std::abs(area)<.01)continue;
+            auto a=polygon.points[0],b=polygon.points[i],c=polygon.points[i+1];for(auto point:{&a,&b,&c}){double px=point->x,py=point->y;if(wobbleStep>0){px=std::floor(px/wobbleStep+.5)*wobbleStep;py=std::floor(py/wobbleStep+.5)*wobbleStep;}point->x=LONG(std::floor(px*depthSx));point->y=LONG(std::floor(py*depthSy));}   /* PS1 wobble: corners on the 240-line grid */double area=double(b.x-a.x)*(c.y-a.y)-double(b.y-a.y)*(c.x-a.x);if(std::abs(area)<.01)continue;
             int x0=std::clamp(std::min({a.x,b.x,c.x}),0L,LONG(depthWidth-1)),x1=std::clamp(std::max({a.x,b.x,c.x}),0L,LONG(depthWidth-1));
             int y0=std::clamp(std::min({a.y,b.y,c.y}),0L,LONG(depthHeight-1)),y1=std::clamp(std::max({a.y,b.y,c.y}),0L,LONG(depthHeight-1));
             for(int y=y0;y<=y1;++y)for(int x=x0;x<=x1;++x){const double px=x+.5,py=y+.5;   /* sampled at the pixel's centre, as a GPU does: at its corner, a polygon's right and bottom edge pixels read the next image on the texture sheet (issue 60: lines in the Software renderer) */
                 double u=((b.x-px)*(c.y-py)-(b.y-py)*(c.x-px))/area,v=((c.x-px)*(a.y-py)-(c.y-py)*(a.x-px))/area,w=((a.x-px)*(b.y-py)-(a.y-py)*(b.x-px))/area;
-                if(u<0||v<0||w<0)continue;double reciprocal=u/polygon.depths[0]+v/polygon.depths[i]+w/polygon.depths[i+1];if(reciprocal>0){auto& z=depthBuffer[y*depthWidth+x];float depth=float(1/reciprocal);if(depth<z){unsigned color=(unsigned(GetRValue(polygon.color))<<16)|(unsigned(GetGValue(polygon.color))<<8)|GetBValue(polygon.color);if(polygon.directColor){auto channel=[&](unsigned c){return unsigned(std::clamp(u*polygon.colors[0][c]+v*polygon.colors[i][c]+w*polygon.colors[i+1][c],0.,255.));};color=(channel(0)<<16)|(channel(1)<<8)|channel(2);}if(polygon.texture){double tx=(u*polygon.uv[0][0]/polygon.depths[0]+v*polygon.uv[i][0]/polygon.depths[i]+w*polygon.uv[i+1][0]/polygon.depths[i+1])*depth,ty=(u*polygon.uv[0][1]/polygon.depths[0]+v*polygon.uv[i][1]/polygon.depths[i]+w*polygon.uv[i+1][1]/polygon.depths[i+1])*depth;auto tex=(*polygon.texture)[std::clamp(int(ty),0,255)*256+std::clamp(int(tx),0,255)];if(!(tex>>24))continue;auto lightChannel=[&](unsigned channel,unsigned fallback){return polygon.nativeLighting?unsigned(std::clamp(u*polygon.colors[0][channel]+v*polygon.colors[i][channel]+w*polygon.colors[i+1][channel],0.0,255.0)):fallback;};auto r=std::min(255u,((tex>>16)&255)*lightChannel(0,GetRValue(polygon.color))/128),g=std::min(255u,((tex>>8)&255)*lightChannel(1,GetGValue(polygon.color))/128),b=std::min(255u,(tex&255)*lightChannel(2,GetBValue(polygon.color))/128);color=(r<<16)|(g<<8)|b;}if(polygon.directColor)++lastBulletTrailPixels;color=polygon.fog?explorerFogPixel(color,depth):color;if(polygon.additive){auto previous=levelPixels[y*depthWidth+x];auto r=std::min(255u,((previous>>16)&255)+((color>>16)&255)),g=std::min(255u,((previous>>8)&255)+((color>>8)&255)),b=std::min(255u,(previous&255)+(color&255));levelPixels[y*depthWidth+x]=(r<<16)|(g<<8)|b;++lastFlamePixels;}else{levelPixels[y*depthWidth+x]=color;z=depth;}}}}
+                if(u<0||v<0||w<0)continue;double reciprocal=u/polygon.depths[0]+v/polygon.depths[i]+w/polygon.depths[i+1];if(reciprocal>0){auto& z=depthBuffer[y*depthWidth+x];float depth=float(1/reciprocal);if(depth<z){unsigned color=(unsigned(GetRValue(polygon.color))<<16)|(unsigned(GetGValue(polygon.color))<<8)|GetBValue(polygon.color);if(polygon.directColor){auto channel=[&](unsigned c){return unsigned(std::clamp(u*polygon.colors[0][c]+v*polygon.colors[i][c]+w*polygon.colors[i+1][c],0.,255.));};color=(channel(0)<<16)|(channel(1)<<8)|channel(2);}if(polygon.texture){double tx=(u*polygon.uv[0][0]/polygon.depths[0]+v*polygon.uv[i][0]/polygon.depths[i]+w*polygon.uv[i+1][0]/polygon.depths[i+1])*depth,ty=(u*polygon.uv[0][1]/polygon.depths[0]+v*polygon.uv[i][1]/polygon.depths[i]+w*polygon.uv[i+1][1]/polygon.depths[i+1])*depth;if(wobbleStep>0){tx=u*polygon.uv[0][0]+v*polygon.uv[i][0]+w*polygon.uv[i+1][0];ty=u*polygon.uv[0][1]+v*polygon.uv[i][1]+w*polygon.uv[i+1][1];}   /* PS1 wobble: textures straight across the screen */auto tex=(*polygon.texture)[std::clamp(int(ty),0,255)*256+std::clamp(int(tx),0,255)];if(!(tex>>24))continue;auto lightChannel=[&](unsigned channel,unsigned fallback){return polygon.nativeLighting?unsigned(std::clamp(u*polygon.colors[0][channel]+v*polygon.colors[i][channel]+w*polygon.colors[i+1][channel],0.0,255.0)):fallback;};auto r=std::min(255u,((tex>>16)&255)*lightChannel(0,GetRValue(polygon.color))/128),g=std::min(255u,((tex>>8)&255)*lightChannel(1,GetGValue(polygon.color))/128),b=std::min(255u,(tex&255)*lightChannel(2,GetBValue(polygon.color))/128);color=(r<<16)|(g<<8)|b;}if(polygon.directColor)++lastBulletTrailPixels;color=polygon.fog?explorerFogPixel(color,depth):color;if(polygon.additive){auto previous=levelPixels[y*depthWidth+x];auto r=std::min(255u,((previous>>16)&255)+((color>>16)&255)),g=std::min(255u,((previous>>8)&255)+((color>>8)&255)),b=std::min(255u,(previous&255)+(color&255));levelPixels[y*depthWidth+x]=(r<<16)|(g<<8)|b;++lastFlamePixels;}else{levelPixels[y*depthWidth+x]=color;z=depth;}}}}
         }
         // One software colour/depth pass replaces thousands of slow GDI polygons.
         std::array<unsigned char,256> brightCurve{};const float brightExponent=ExplorerMenu::brightnessScale(menu.brightness);   // Options > Graphics > Brightness
         for(unsigned v=0;v<256;++v)brightCurve[v]=(unsigned char)std::lround(255*std::pow(v/255.,double(brightExponent)));
         if(brightExponent!=1.f)for(auto& px:levelPixels)px=(px&0xff000000u)|(unsigned(brightCurve[px>>16&255])<<16)|(unsigned(brightCurve[px>>8&255])<<8)|brightCurve[px&255];
         if(photoMode&&photoFilter)for(auto& px:levelPixels)px=applyPhotoFilter(px,photoFilter);
-        if(!gpu&&gradeOn)for(auto& px:levelPixels)px=(px&0xff000000)|(unsigned(gradeCurve[(px>>16)&255])<<16)|(unsigned(gradeCurve[(px>>8)&255])<<8)|gradeCurve[px&255];   // Graphics > Brightness, the world
+        if(!gpu&&gradeOn)for(auto& px:levelPixels)px=(px&0xff000000)|(unsigned(gradeCurve[(px>>16)&255])<<16)|(unsigned(gradeCurve[(px>>8)&255])<<8)|gradeCurve[px&255];
+        if(!gpu&&menu.ps1Dither){static constexpr int pattern[16]={-4,0,-3,1,2,-2,3,-1,-3,1,-4,0,3,-1,2,-2};   /* Graphics > PS1 dithering: as fs_world, by world pixel */
+         for(int y=0;y<depthHeight;++y)for(int x=0;x<depthWidth;++x){auto& px=levelPixels[size_t(y)*depthWidth+x];const int d=pattern[(y&3)*4+(x&3)];
+          auto cut=[d](unsigned v){return unsigned(std::clamp(int(v)+d,0,255)/8*255/31);};px=(px&0xff000000u)|cut(px>>16&255)<<16|cut(px>>8&255)<<8|cut(px&255);}}   // Graphics > Brightness, the world
         BITMAPINFO levelInfo{};levelInfo.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);levelInfo.bmiHeader.biWidth=depthWidth;levelInfo.bmiHeader.biHeight=-depthHeight;levelInfo.bmiHeader.biPlanes=1;levelInfo.bmiHeader.biBitCount=32;
-        SetStretchBltMode(dc,COLORONCOLOR);StretchDIBits(dc,0,0,width,height,0,0,depthWidth,depthHeight,levelPixels.data(),&levelInfo,DIB_RGB_COLORS,SRCCOPY);
+        {const auto frame=!gpu&&menu.retroResolution&&menu.retroResolution<ExplorerMenu::RetroOriginal?explorerDivisorFrame({0,0,width,height},int(ExplorerMenu::retroDivisor(menu.retroResolution))):ExplorerViewport{0,0,width,height};   /* 1/2..1/6: each world pixel exactly divisor x divisor */
+         if(frame.width!=width||frame.height!=height)PatBlt(dc,0,0,width,height,BLACKNESS);SetStretchBltMode(dc,COLORONCOLOR);StretchDIBits(dc,frame.x,frame.y,frame.width,frame.height,0,0,depthWidth,depthHeight,levelPixels.data(),&levelInfo,DIB_RGB_COLORS,SRCCOPY);}
         }else{for(auto& polygon:polygons)for(unsigned i=1;i+1<polygon.count;++i){std::array<ExplorerGpuVertex,3> triangle{};unsigned indices[]={0,i,i+1};for(unsigned c=0;c<3;++c){unsigned k=indices[c];auto& v=triangle[c];v.x=float(polygon.precise?polygon.precisePoints[k][0]:polygon.points[k].x);v.y=float(polygon.precise?polygon.precisePoints[k][1]:polygon.points[k].y);v.z=float(polygon.depths[k]);v.u=float((polygon.uv[k][0]+.5)/256);v.v=float((polygon.uv[k][1]+.5)/256);v.r=float((polygon.nativeLighting?polygon.colors[k][0]:GetRValue(polygon.color))/(polygon.directColor?255.:128.));v.g=float((polygon.nativeLighting?polygon.colors[k][1]:GetGValue(polygon.color))/(polygon.directColor?255.:128.));v.b=float((polygon.nativeLighting?polygon.colors[k][2]:GetBValue(polygon.color))/(polygon.directColor?255.:128.));v.a=polygon.translucent?.5f:1.f;}gpu->triangle(polygon.texture,triangle,polygon.fog,polygon.additive,polygon.translucent);}}
         renderStages[2]=renderClock()-renderStarted;renderStarted=renderClock();
         overlayBuffer.ensure(dc,width,height);
@@ -1981,7 +2233,8 @@ struct Scene {
              for(int i=1;i<steps;++i){const double x=x0+(x1-x0)*i/steps+player.originX,z=z0+(z1-z0)*i/steps+player.originZ;
                  if(x<0||z<0||x>=grid.width*512.||z>=grid.height*512.)return false;const auto& c=cells[grid.index(int(x),int(z))].bytes;if(c[10]>=20&&c[10]<45)return false;}
              return true;};
-         auto drawEntities=enemies->active();if(coopGame){auto& buddy=coopMarines[1-coopLocal];if(buddy.health){unsigned e=0x31e200;for(unsigned i=0;i<208;++i)m.b(e+i,0);m.w(e,buddy.position[0]);m.w(e+2,buddy.position[1]+32);m.w(e+4,buddy.position[2]);m.b(e+0x74,14);m.d(e+0x7c,0x9c3fc);m.d(e+0xa0,0x31f000);m.w(e+0xb4,0x900);int facing=int(coopBuddyView(buddy.yaw,buddy.position,viewPosition));unsigned animation=std::min(4,facing>=5?8-facing:facing);if(facing>=5)m.b(e+0xb6,32);startEntityAnimation(m,e,short(animation));for(unsigned i=0;i<(steps/6)%4;++i)advanceAnimation(m,e+128);drawEntities.push_back(e);}}
+         auto drawEntities=enemies->active();if(coopGame)for(unsigned id=0,drawn=0;id<coopMarines.size();++id){if(id==coopLocal||(!coopVersus&&id!=1-coopLocal))continue;auto& buddy=coopMarines[id];const unsigned down=coopVersus&&versusDown?versusDown(id):0;if(buddy.health||down){unsigned e=0x31e200+208*drawn++;   /* each other player's body: 0x31e200 on, 208 bytes apiece */for(unsigned i=0;i<208;++i)m.b(e+i,0);m.w(e,buddy.position[0]);m.w(e+2,buddy.position[1]+32);m.w(e+4,buddy.position[2]);dressMarine(m,e,id);int facing=int(coopBuddyView(buddy.yaw,buddy.position,viewPosition));unsigned animation=std::min(4,facing>=5?8-facing:facing);if(facing>=5)m.b(e+0xb6,32);if(down){startEntityAnimation(m,e,fallAnimation(id));for(unsigned i=0;i<down&&!(m.b(e+0xb6)&6);++i)advanceAnimation(m,e+128);}   /* Deathmatch: the handler's fall, held where they went down */
+         else{startEntityAnimation(m,e,short(animation));for(unsigned i=0;i<(steps/6)%4;++i)advanceAnimation(m,e+128);}drawEntities.push_back(e);}}
         for(auto e:drawEntities){
             if(enemies->isAttachedEntity(e))continue;
             Point location{double(m.s(e)),double(m.s(e+2)),double(m.s(e+4))};if(interpolate&&previousEnemies.contains(e)){auto old=previousEnemies.at(e);location={old[0]+(location.x-old[0])*renderAlpha,old[1]+(location.y-old[1])*renderAlpha,old[2]+(location.z-old[2])*renderAlpha};}
@@ -2026,20 +2279,20 @@ struct Scene {
                     const double r=(q*s.C-s.A)/below;if(r<s.first||r>=s.last)continue;const double z=s.C+s.D*r;
                     int u=int(std::floor(((lx+s.anchorX-width*.5)*z/focal-s.cx)/s.unit-s.offset)),v=int(r);
                     if(u<0||v<0||u>=int(frame.width)||v>=int(frame.height))continue;if(flipped)u=frame.width-1-u;
-                    auto pixel=frame.pixels[v*frame.width+u];auto index=y*width+x,depthIndex=(y/depthScale)*depthWidth+x/depthScale;
+                    auto pixel=frame.pixels[v*frame.width+u];auto index=y*width+x,depthIndex=std::min(depthHeight-1,int(y*depthSy))*depthWidth+std::min(depthWidth-1,int(x*depthSx));
                     if(pixel&&z<depthBuffer[depthIndex]+1){overlay[index]=explorerFogPixel(pixel,z);++lastSpritePixels;depthBuffer[depthIndex]=float(z);}}
                 continue;}
             if(gpu){gpu->sprite(frame.pixels,frame.width,frame.height,float(left),float(top),float(factor),float(point.z),flipped,float(rollRad),float(centerX),float(centerY));continue;}
             if(!renderRoll){
             int x0=std::clamp(int(left),0,width),x1=std::clamp(int(std::ceil(left+frame.width*factor)),0,width),y0=std::clamp(int(top),0,height),y1=std::clamp(int(std::ceil(top+frame.height*factor)),0,height);
-            for(int y=y0;y<y1;++y)for(int x=x0;x<x1;++x){int u=int((x-left)/factor),v=int((y-top)/factor);if(u<0||v<0||u>=int(frame.width)||v>=int(frame.height))continue;if(flipped)u=frame.width-1-u;auto pixel=frame.pixels[v*frame.width+u];auto index=y*width+x,depthIndex=(y/depthScale)*depthWidth+x/depthScale;if(pixel&&point.z<depthBuffer[depthIndex]+1){overlay[index]=explorerFogPixel(pixel,point.z);++lastSpritePixels;depthBuffer[depthIndex]=float(point.z);}}
+            for(int y=y0;y<y1;++y)for(int x=x0;x<x1;++x){int u=int((x-left)/factor),v=int((y-top)/factor);if(u<0||v<0||u>=int(frame.width)||v>=int(frame.height))continue;if(flipped)u=frame.width-1-u;auto pixel=frame.pixels[v*frame.width+u];auto index=y*width+x,depthIndex=std::min(depthHeight-1,int(y*depthSy))*depthWidth+std::min(depthWidth-1,int(x*depthSx));if(pixel&&point.z<depthBuffer[depthIndex]+1){overlay[index]=explorerFogPixel(pixel,point.z);++lastSpritePixels;depthBuffer[depthIndex]=float(point.z);}}
             }else{
                 double cr=std::cos(rollRad),sr=std::sin(rollRad);
                 std::array<std::pair<double,double>,4> corners={std::make_pair(left,top),std::make_pair(left+frame.width*factor,top),std::make_pair(left+frame.width*factor,top+frame.height*factor),std::make_pair(left,top+frame.height*factor)};
                 double minX=width,maxX=0,minY=height,maxY=0;
                 for(auto& c:corners){double lx=c.first-centerX,ly=c.second-centerY;double rx=centerX+(lx*cr+ly*sr),ry=centerY+(-lx*sr+ly*cr);minX=std::min(minX,rx);maxX=std::max(maxX,rx);minY=std::min(minY,ry);maxY=std::max(maxY,ry);}
                 int x0=std::clamp(int(minX),0,width),x1=std::clamp(int(std::ceil(maxX)),0,width),y0=std::clamp(int(minY),0,height),y1=std::clamp(int(std::ceil(maxY)),0,height);
-                for(int y=y0;y<y1;++y)for(int x=x0;x<x1;++x){double dx=x-centerX,dy=y-centerY;double lx=dx*cr-dy*sr,ly=dx*sr+dy*cr;int u=int((centerX+lx-left)/factor),v=int((centerY+ly-top)/factor);if(u<0||v<0||u>=int(frame.width)||v>=int(frame.height))continue;if(flipped)u=frame.width-1-u;auto pixel=frame.pixels[v*frame.width+u];auto index=y*width+x,depthIndex=(y/depthScale)*depthWidth+x/depthScale;if(pixel&&point.z<depthBuffer[depthIndex]+1){overlay[index]=explorerFogPixel(pixel,point.z);++lastSpritePixels;depthBuffer[depthIndex]=float(point.z);}}
+                for(int y=y0;y<y1;++y)for(int x=x0;x<x1;++x){double dx=x-centerX,dy=y-centerY;double lx=dx*cr-dy*sr,ly=dx*sr+dy*cr;int u=int((centerX+lx-left)/factor),v=int((centerY+ly-top)/factor);if(u<0||v<0||u>=int(frame.width)||v>=int(frame.height))continue;if(flipped)u=frame.width-1-u;auto pixel=frame.pixels[v*frame.width+u];auto index=y*width+x,depthIndex=std::min(depthHeight-1,int(y*depthSy))*depthWidth+std::min(depthWidth-1,int(x*depthSx));if(pixel&&point.z<depthBuffer[depthIndex]+1){overlay[index]=explorerFogPixel(pixel,point.z);++lastSpritePixels;depthBuffer[depthIndex]=float(point.z);}}
             }
         }
         if(const float spriteExponent=ExplorerMenu::brightnessScale(menu.brightness);!gpu&&spriteExponent!=1.f){   // the sprites, as bright as the world
@@ -2049,7 +2302,7 @@ struct Scene {
         if(!gpu&&gradeOn)for(size_t i=0;i<size_t(width)*height;++i){const unsigned c=overlay[i];if(!c)continue;overlay[i]=(c&0xff000000)|(unsigned(gradeCurve[(c>>16)&255])<<16)|(unsigned(gradeCurve[(c>>8)&255])<<8)|gradeCurve[c&255];}   // Graphics > Brightness
         // Blend glass after world and enemies, before first-person artwork.
         if(!gpu){std::vector<const Polygon*> glass;for(auto& p:polygons)if(p.translucent)glass.push_back(&p);std::stable_sort(glass.begin(),glass.end(),[](auto a,auto b){return a->depth>b->depth;});std::vector<unsigned> stamps(size_t(width)*height,0);unsigned stamp=0;
-        for(auto ptr:glass){const auto& p=*ptr;++stamp;for(unsigned tri=1;tri+1<p.count;++tri){auto a=p.points[0],b=p.points[tri],c=p.points[tri+1];double area=double(b.x-a.x)*(c.y-a.y)-double(b.y-a.y)*(c.x-a.x);if(std::abs(area)<.01)continue;int x0=std::clamp(std::min({a.x,b.x,c.x}),0L,LONG(width-1)),x1=std::clamp(std::max({a.x,b.x,c.x}),0L,LONG(width-1)),y0=std::clamp(std::min({a.y,b.y,c.y}),0L,LONG(height-1)),y1=std::clamp(std::max({a.y,b.y,c.y}),0L,LONG(height-1));for(int y=y0;y<=y1;++y)for(int x=x0;x<=x1;++x){auto index=y*width+x,di=(y/depthScale)*depthWidth+x/depthScale;if(stamps[index]==stamp)continue;const double px=x+.5,py=y+.5;double u=((b.x-px)*(c.y-py)-(b.y-py)*(c.x-px))/area,v=((c.x-px)*(a.y-py)-(c.y-py)*(a.x-px))/area,w=((a.x-px)*(b.y-py)-(a.y-py)*(b.x-px))/area;if(u<0||v<0||w<0)continue;double z=1/(u/p.depths[0]+v/p.depths[tri]+w/p.depths[tri+1]);if(z>=depthBuffer[di])continue;unsigned tex=0xffffffff;if(p.texture){int tx=int((u*p.uv[0][0]/p.depths[0]+v*p.uv[tri][0]/p.depths[tri]+w*p.uv[tri+1][0]/p.depths[tri+1])*z),ty=int((u*p.uv[0][1]/p.depths[0]+v*p.uv[tri][1]/p.depths[tri]+w*p.uv[tri+1][1]/p.depths[tri+1])*z);tex=(*p.texture)[std::clamp(ty,0,255)*256+std::clamp(tx,0,255)];}if(!(tex>>24))continue;auto light=[&](unsigned k){return p.nativeLighting?unsigned(std::clamp(u*p.colors[0][k]+v*p.colors[tri][k]+w*p.colors[tri+1][k],0.,255.)):k==0?GetRValue(p.color):k==1?GetGValue(p.color):GetBValue(p.color);};unsigned color=(std::min(255u,((tex>>16)&255)*light(0)/128)<<16)|(std::min(255u,((tex>>8)&255)*light(1)/128)<<8)|std::min(255u,(tex&255)*light(2)/128);if(p.fog)color=explorerFogPixel(color,z);if(photoMode&&photoFilter)color=applyPhotoFilter(color,photoFilter);unsigned behind=overlay[index]?overlay[index]:levelPixels[di];overlay[index]=0xff000000|(((color&0xfefefe)+(behind&0xfefefe))>>1);stamps[index]=stamp;}}}}
+        for(auto ptr:glass){const auto& p=*ptr;++stamp;for(unsigned tri=1;tri+1<p.count;++tri){auto a=p.points[0],b=p.points[tri],c=p.points[tri+1];double area=double(b.x-a.x)*(c.y-a.y)-double(b.y-a.y)*(c.x-a.x);if(std::abs(area)<.01)continue;int x0=std::clamp(std::min({a.x,b.x,c.x}),0L,LONG(width-1)),x1=std::clamp(std::max({a.x,b.x,c.x}),0L,LONG(width-1)),y0=std::clamp(std::min({a.y,b.y,c.y}),0L,LONG(height-1)),y1=std::clamp(std::max({a.y,b.y,c.y}),0L,LONG(height-1));for(int y=y0;y<=y1;++y)for(int x=x0;x<=x1;++x){auto index=y*width+x,di=std::min(depthHeight-1,int(y*depthSy))*depthWidth+std::min(depthWidth-1,int(x*depthSx));if(stamps[index]==stamp)continue;const double px=x+.5,py=y+.5;double u=((b.x-px)*(c.y-py)-(b.y-py)*(c.x-px))/area,v=((c.x-px)*(a.y-py)-(c.y-py)*(a.x-px))/area,w=((a.x-px)*(b.y-py)-(a.y-py)*(b.x-px))/area;if(u<0||v<0||w<0)continue;double z=1/(u/p.depths[0]+v/p.depths[tri]+w/p.depths[tri+1]);if(z>=depthBuffer[di])continue;unsigned tex=0xffffffff;if(p.texture){int tx=int((u*p.uv[0][0]/p.depths[0]+v*p.uv[tri][0]/p.depths[tri]+w*p.uv[tri+1][0]/p.depths[tri+1])*z),ty=int((u*p.uv[0][1]/p.depths[0]+v*p.uv[tri][1]/p.depths[tri]+w*p.uv[tri+1][1]/p.depths[tri+1])*z);tex=(*p.texture)[std::clamp(ty,0,255)*256+std::clamp(tx,0,255)];}if(!(tex>>24))continue;auto light=[&](unsigned k){return p.nativeLighting?unsigned(std::clamp(u*p.colors[0][k]+v*p.colors[tri][k]+w*p.colors[tri+1][k],0.,255.)):k==0?GetRValue(p.color):k==1?GetGValue(p.color):GetBValue(p.color);};unsigned color=(std::min(255u,((tex>>16)&255)*light(0)/128)<<16)|(std::min(255u,((tex>>8)&255)*light(1)/128)<<8)|std::min(255u,(tex&255)*light(2)/128);if(p.fog)color=explorerFogPixel(color,z);if(photoMode&&photoFilter)color=applyPhotoFilter(color,photoFilter);unsigned behind=overlay[index]?overlay[index]:levelPixels[di];overlay[index]=0xff000000|(((color&0xfefefe)+(behind&0xfefefe))>>1);stamps[index]=stamp;}}}}
         if(menu.damageFlash&&!photoMode){const double flash=previousDamageFlash+(damageFlash-previousDamageFlash)*renderAlpha;
             if(gpu)gpu->damageFlash(float(flash));   // the GPU draws it itself (ExplorerGpu::finish)
             else if(flash>0){const double cx=width*.5,cy=height*.5,reach=cx*cx+cy*cy;
@@ -2095,7 +2348,7 @@ struct Scene {
         unsigned dishWidth=0,dishHeight=0;if(const auto* hdDish=ExplorerHud::hdImage(dish.pixels,dish.width,dish.height,dishWidth,dishHeight))lastTrackerPixels=ExplorerHud::drawHdPiece(hudTarget,width,height,*hdDish,dishWidth,dishHeight,trackerLeft,trackerTop,dish.width*hudScale,dish.height*hudScale,{128,128,128},trackerRed);else
         for(int y=std::max(0,int(trackerTop));y<std::min(height,int(trackerTop+dish.height*hudScale));++y)for(int x=std::max(0,int(trackerLeft));x<std::min(width,int(trackerLeft+dish.width*hudScale));++x){int u=int((x-trackerLeft)/hudScale),v=int((y-trackerTop)/hudScale);if(u>=0&&v>=0&&u<int(dish.width)&&v<int(dish.height)){auto pixel=dish.pixels[v*dish.width+u];if(pixel){if(trackerRed){unsigned light=std::max({pixel>>16&255,pixel>>8&255,pixel&255});pixel=(pixel&0xff000000u)|(light<<16);}hudTarget[y*width+x]=pixel;++lastTrackerPixels;}}}
         lastMinimapPixels=0;if(menu.minimap&&!isolationStage)lastMinimapPixels=drawMinimap(hudTarget,width,height,hudScale,viewPosition);
-        auto entities=enemies->active();for(auto contact:ExplorerHud::contacts(m,entities,viewPosition,yaw)){if(!ExplorerHud::onTracker(contact))continue;int px=int(width-56*hudScale+contact[0]*hudScale),py=int(192*hudScale+contact[1]*hudScale);for(int y=std::max(0,py);y<std::min(height,py+std::max(1,int(2*hudScale)));++y)for(int x=std::max(0,px);x<std::min(width,px+std::max(1,int(2*hudScale)));++x)hudTarget[y*width+x]=0xffffffff;}
+        auto entities=enemies->active();auto tracked=ExplorerHud::contacts(m,entities,viewPosition,yaw);if(coopVersus&&versusContacts)versusContacts(coopLocal,viewPosition,yaw,tracked);for(auto contact:tracked){if(!ExplorerHud::onTracker(contact))continue;int px=int(width-56*hudScale+contact[0]*hudScale),py=int(192*hudScale+contact[1]*hudScale);for(int y=std::max(0,py);y<std::min(height,py+std::max(1,int(2*hudScale)));++y)for(int x=std::max(0,px);x<std::min(width,px+std::max(1,int(2*hudScale)));++x)hudTarget[y*width+x]=0xffffffff;}
         if(isolationStage){
             const double angle=yaw*2*Pi/4096,cs=std::cos(angle),sn=std::sin(angle);
             const auto here=exterminationPart(player.currentCell);
@@ -2124,7 +2377,7 @@ struct Scene {
         }
         renderStages[3]=renderClock()-renderStarted;renderStarted=renderClock();
         // Teammate marker is composed after all world/glass/sprite depth tests.
-        if(coopGame&&!photoMode&&coopLocal<2){auto& buddy=coopMarines[1-coopLocal];if(buddy.health){auto point=cameraPoint({double(buddy.position[0]),double(buddy.position[1])+1536.,double(buddy.position[2])},camPos,renderYaw,renderPitch,renderRoll);auto marker=explorerCoopMarker(point.x,point.y,point.z,focal,width,height);explorerDrawCoopMarker(overlay,width,height,marker);}}
+        if(coopGame&&!photoMode)for(unsigned id=0;id<coopMarines.size();++id){if(id==coopLocal||(coopVersus?!(versusAlly&&versusAlly(coopLocal,id)):id!=1-coopLocal))continue;auto& buddy=coopMarines[id];if(buddy.health){auto point=cameraPoint({double(buddy.position[0]),double(buddy.position[1])+1536.,double(buddy.position[2])},camPos,renderYaw,renderPitch,renderRoll);auto marker=explorerCoopMarker(point.x,point.y,point.z,focal,width,height);explorerDrawCoopMarker(overlay,width,height,marker);}}
         BLENDFUNCTION blend{AC_SRC_OVER,0,255,AC_SRC_ALPHA};
         AlphaBlend(dc,0,0,width,height,overlayBuffer.dc,0,0,width,height,blend);
         if(hudLayered){const auto alpha=BYTE(hudOpacity*255/100);if(gpu)gpu->hudLayer(hudBuffer.pixels,unsigned(width),unsigned(height),alpha);else{GdiFlush();BLENDFUNCTION faded{AC_SRC_OVER,0,alpha,AC_SRC_ALPHA};AlphaBlend(dc,0,0,width,height,hudBuffer.dc,0,0,width,height,faded);}}
@@ -2195,7 +2448,7 @@ struct Scene {
             if(pickup){auto age=pickups.messageAge();const size_t revealed=notice.empty()?shown.size():std::min<size_t>(shown.size(),size_t(age)*shown.size()/notice.size());displayed=shown.substr(0,revealed);if(age<=notice.size()||!(age&4))displayed+=L"*";}else displayed=shown;
             scale=std::min(scale,(width-24.)/std::max(1,pickupFont.width(shown+(pickup?L"*":L""),1)));pickupFont.shadow(dc,displayed,int(15*height/240.),int(std::max(56.,minimapBottom()+4)*height/240.),scale,0x33ff33);}
         if(mission.complete){RECT r{width/10,height/12,width*9/10,height*11/12};auto brush=CreateSolidBrush(RGB(2,12,8));FillRect(dc,&r,brush);DeleteObject(brush);r.left+=20;r.right-=20;r.top+=16;std::wstring text=L"MISSION ASSESSMENT\n\n"+mission.title+L"\n\n"+mission.text+L"\n"+mission.progress()+L"\nEnter: mission assessment";textFont.box(dc,text,r,height/700.);}
-        if(coopGame&&!menu.open&&!mission.briefing){auto text=L"TEAM SCORE "+std::to_wstring(coopScore.total);pickupFont.shadow(dc,text,12,12+int(minimapBottom()*height/240.),std::max(1.,height/480.),0x50ff60);}
+        if(coopGame&&!menu.open&&!mission.briefing){auto text=coopVersus&&versusText?versusText(coopLocal):L"TEAM SCORE "+std::to_wstring(coopScore.total);const double textScale=std::max(1.,height/480.);int line=0;for(size_t from=0;from<=text.size();++line){const size_t to=std::min(text.find(L'\n',from),text.size());pickupFont.shadow(dc,text.substr(from,to-from),12,12+int(minimapBottom()*height/240.)+int(line*11*textScale),textScale,line?0xffd040:0x50ff60);from=to+1;}}   /* Deathmatch: the score, then the kill feed on its own line */
         if(!gpu&&transitionBrightness()<255){auto blackDC=CreateCompatibleDC(dc);auto bitmap=CreateCompatibleBitmap(dc,1,1);auto old=SelectObject(blackDC,bitmap);SetPixel(blackDC,0,0,RGB(0,0,0));BLENDFUNCTION fade{AC_SRC_OVER,0,BYTE(255-transitionBrightness()),0};AlphaBlend(dc,0,0,width,height,blackDC,0,0,1,1,fade);SelectObject(blackDC,old);DeleteObject(bitmap);DeleteDC(blackDC);}
         if(photoMode&&photoDof&&!gpu){BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=width;info.bmiHeader.biHeight=-height;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;void* bits=nullptr;auto bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&bits,nullptr,0);auto copyDC=CreateCompatibleDC(dc);auto old=SelectObject(copyDC,bitmap);if(bitmap&&bits){BitBlt(copyDC,0,0,width,height,dc,0,0,SRCCOPY);GdiFlush();auto data=static_cast<unsigned*>(bits);std::vector<unsigned> pixels(data,data+size_t(width)*height);explorerDepthOfField(pixels,width,height,depthBuffer,depthWidth,depthHeight,photoDof/100.f);std::copy(pixels.begin(),pixels.end(),data);BitBlt(dc,0,0,width,height,copyDC,0,0,SRCCOPY);}SelectObject(copyDC,old);DeleteDC(copyDC);DeleteObject(bitmap);}
         if(photoMode&&!photoCapturing){
@@ -2403,11 +2656,11 @@ void menuCommand(HWND window,ExplorerMenu::Command command){
         if(!scene.menu.isolationUnlocked())return;
         if(const auto level=scene.menu.exterminationSlotLevel(unsigned(command-ExplorerMenu::ExterminationLoad1)))scene.startIsolation(level);
     }
-    else if(command==ExplorerMenu::IsolationContinue){if(!scene.menu.isolationUnlocked())return;scene.menu.refreshExtermination();if(scene.menu.exterminationSaved)scene.startIsolation(scene.menu.exterminationSaved);}else if(command==ExplorerMenu::Start){scene.isolationStage=0;scene.nightmare=scene.menu.startNightmare;scene.menu.startNightmare=false;scene.randomised=scene.menu.startRandomised;scene.randomSeed=scene.randomised?Scene::freshRandomSeed():0;scene.randomStart=scene.menu.cheatsUnlocked&&scene.menu.startLevel?scene.menu.startLevel:0;scene.menu.startRandomised=false;scene.difficulty=scene.menu.difficulty;scene.menu.difficultyLocked=true;scene.level=scene.root/"GameData/PS1/CD/SECT11/L111LEV.MAP";if(scene.menu.cheatsUnlocked&&scene.menu.startLevel){auto m=scene.mem();auto name=m.d(0x94cdc+m.w(0x9d800+scene.menu.startLevel*2)*12);std::string asset;for(unsigned j=0;j<80&&m.b(name+j);++j)asset+=char(m.b(name+j));auto code=asset.substr(asset.find("LEV")+3,3);for(auto p:scene.physicalLevels)if(p.stem().string()=="L"+code+"LEV")scene.level=p;}else if(scene.randomised){const auto order=scene.campaignOrder();scene.randomStart=order[0];scene.level=scene.campaignLevel(order[0]);}scene.load();scene.mission.briefing=true;scene.menu.hasGame=true;scene.menu.open=false;}else if(command>=ExplorerMenu::Load1&&command<=ExplorerMenu::Load3){scene.isolationStage=0;scene.checkpoint(command-ExplorerMenu::Load1,false);}else if(command>=ExplorerMenu::Save1&&command<=ExplorerMenu::Save3){scene.checkpoint(command-ExplorerMenu::Save1,true);scene.menu.progressSaved=true;}else if(command==ExplorerMenu::NextMission){if(!scene.mission.eligible()){scene.restart();scene.menu.open=false;return;}auto code=scene.mission.nextCode();auto it=std::find_if(scene.physicalLevels.begin(),scene.physicalLevels.end(),[&](auto& p){return p.stem().string()=="L"+code+"LEV";});if(it==scene.physicalLevels.end()){if(scene.mission.index==34)scene.queueMovie("GAMEOVER");scene.menu.show(false);}else{if(!code.empty()&&code[0]!=scene.mission.sourceCode[0])scene.queueMovie(code[0]=='2'?"S1_2":"S2_3");auto carried=scene.inventory();auto selected=scene.hud.selected();scene.level=*it;scene.difficulty=scene.menu.difficulty;scene.load();scene.inventory(carried,selected);scene.mission.briefing=true;scene.menu.open=false;}}else if(command==ExplorerMenu::Display)applyDisplay(window);else if(command==ExplorerMenu::Restart){scene.restart();scene.menu.open=false;}else if(command==ExplorerMenu::UseBattery){auto m=scene.mem();if(m.w(0xa0ad4)&&m.w(0xa0ad2)){m.w(0xa0ad2,m.w(0xa0ad2)-1);m.w(0xa0ad6,900);m.w(0xa0ab4,m.w(0xa0ab4)|0x100u);scene.menu.batteries=m.w(0xa0ad2);scene.menu.message=L"Shoulder lamp recharged.";}else if(!m.w(0xa0ad4))scene.menu.message=L"No shoulder lamp collected.";}else if(command>=ExplorerMenu::Weapon0&&command<=ExplorerMenu::Weapon4){auto weapon=unsigned(command-ExplorerMenu::Weapon0);if(scene.hud.owns(weapon)){scene.hud.select(weapon);scene.menu.equipped=weapon;scene.menu.message=L"Selected";}else scene.menu.message=L"You have not collected this weapon.";}
+    else if(command==ExplorerMenu::IsolationContinue){if(!scene.menu.isolationUnlocked())return;scene.menu.refreshExtermination();if(scene.menu.exterminationSaved)scene.startIsolation(scene.menu.exterminationSaved);}else if(command==ExplorerMenu::Start){scene.isolationStage=0;scene.nightmare=scene.menu.startNightmare;scene.menu.startNightmare=false;scene.randomised=scene.menu.startRandomised;scene.randomShuffle=scene.menu.randomShuffle;scene.randomSeed=!scene.randomised?0:scene.menu.randomSeedChoice?scene.menu.randomSeedChoice:Scene::freshRandomSeed();scene.randomStart=scene.menu.cheatsUnlocked&&scene.menu.startLevel?scene.menu.startLevel:0;scene.menu.startRandomised=false;scene.difficulty=scene.menu.difficulty;scene.menu.difficultyLocked=true;scene.level=scene.root/"GameData/PS1/CD/SECT11/L111LEV.MAP";if(scene.menu.cheatsUnlocked&&scene.menu.startLevel){auto m=scene.mem();auto name=m.d(0x94cdc+m.w(0x9d800+scene.menu.startLevel*2)*12);std::string asset;for(unsigned j=0;j<80&&m.b(name+j);++j)asset+=char(m.b(name+j));auto code=asset.substr(asset.find("LEV")+3,3);for(auto p:scene.physicalLevels)if(p.stem().string()=="L"+code+"LEV")scene.level=p;}else if(scene.randomised){const auto order=scene.campaignOrder();if(!order.empty()){scene.randomStart=order[0];scene.level=scene.campaignLevel(order[0]);}}scene.load();scene.mission.briefing=true;scene.menu.hasGame=true;scene.menu.open=false;}else if(command>=ExplorerMenu::Load1&&command<=ExplorerMenu::Load3){scene.isolationStage=0;scene.checkpoint(command-ExplorerMenu::Load1,false);}else if(command>=ExplorerMenu::Save1&&command<=ExplorerMenu::Save3){scene.checkpoint(command-ExplorerMenu::Save1,true);scene.menu.progressSaved=true;}else if(command==ExplorerMenu::NextMission){if(!scene.mission.eligible()){scene.restart();scene.menu.open=false;return;}auto code=scene.mission.nextCode();auto it=std::find_if(scene.physicalLevels.begin(),scene.physicalLevels.end(),[&](auto& p){return p.stem().string()=="L"+code+"LEV";});if(it==scene.physicalLevels.end()){if(scene.mission.index==34)scene.queueMovie("GAMEOVER");scene.menu.show(false);}else{if(!code.empty()&&code[0]!=scene.mission.sourceCode[0])scene.queueMovie(code[0]=='2'?"S1_2":"S2_3");auto carried=scene.inventory();auto selected=scene.hud.selected();scene.level=*it;scene.difficulty=scene.menu.difficulty;scene.load();scene.inventory(carried,selected);scene.mission.briefing=true;scene.menu.open=false;}}else if(command==ExplorerMenu::Display)applyDisplay(window);else if(command==ExplorerMenu::Restart){scene.restart();scene.menu.open=false;}else if(command==ExplorerMenu::UseBattery){auto m=scene.mem();if(m.w(0xa0ad4)&&m.w(0xa0ad2)){m.w(0xa0ad2,m.w(0xa0ad2)-1);m.w(0xa0ad6,900);m.w(0xa0ab4,m.w(0xa0ab4)|0x100u);scene.menu.batteries=m.w(0xa0ad2);scene.menu.message=L"Shoulder lamp recharged.";}else if(!m.w(0xa0ad4))scene.menu.message=L"No shoulder lamp collected.";}else if(command>=ExplorerMenu::Weapon0&&command<=ExplorerMenu::Weapon4){auto weapon=unsigned(command-ExplorerMenu::Weapon0);if(scene.hud.owns(weapon)){scene.hud.select(weapon);scene.menu.equipped=weapon;scene.menu.message=L"Selected";}else scene.menu.message=L"You have not collected this weapon.";}
   if(gpuRenderer){gpuRenderer->setVsync(scene.menu.vsync);scene.menu.antialiasingModes=gpuRenderer->supportedAntialiasing();scene.menu.antialiasing=gpuRenderer->setAntialiasing(scene.menu.antialiasing);gpuRenderer->setTextureFiltering(scene.menu.textureFiltering);gpuRenderer->setBrightness(ExplorerMenu::brightnessScale(scene.menu.brightness));if(ExplorerHdTextures::current().enable(scene.menu.hdTextures,scene.root)|ExplorerHdTextures::current().dump(scene.menu.dumpTextures,scene.root))gpuRenderer->invalidate();}scene.audio->volume(scene.menu.sfx,scene.menu.music);scene.audio->headphones(scene.menu.headphoneAudio);if(scene.menu.soundEvent>=0){scene.audio->playMenu(unsigned(scene.menu.soundEvent));scene.menu.soundEvent=-1;}held.fill(false);tapped.fill(false);if(window&&!scene.menu.open&&scene.menu.hasGame)mouseCapture(window,true);if(window)InvalidateRect(window,nullptr,FALSE);
  }catch(const std::exception& e){std::string text=e.what();ExplorerDiagnostics::error("menu command failed: "+text);scene.menu.message.assign(text.begin(),text.end());scene.menu.open=true;}
 }
-std::array<int,4> menuPointer(HWND window,LPARAM point){RECT r;GetClientRect(window,&r);auto ratio=ExplorerAspects[scene.menu.aspect];auto fit=explorerFit(r.right,r.bottom,ratio.x,ratio.y);return {GET_X_LPARAM(point)-fit.x,GET_Y_LPARAM(point)-fit.y,fit.width,fit.height};}
+std::array<int,4> menuPointer(HWND window,LPARAM point){RECT r;GetClientRect(window,&r);auto ratio=ExplorerAspects[scene.menu.aspect];auto fit=explorerFit(r.right,r.bottom,ratio.x,ratio.y);fit=gpuRenderer?explorerRetroFrame(fit,ExplorerMenu::retroDivisor(scene.menu.retroResolution),scene.menu.retroResolution==ExplorerMenu::RetroOriginal,scene.menu.integerScaling):scene.menu.retroResolution==ExplorerMenu::RetroOriginal&&scene.menu.integerScaling?explorerIntegerFrame(fit):fit;   /* the GPU trims the whole picture for 1/2..1/6; software only the world */return {GET_X_LPARAM(point)-fit.x,GET_Y_LPARAM(point)-fit.y,fit.width,fit.height};}
 void toggleAutoMap(HWND window){if(scene.menu.open&&scene.menu.page=="map"){scene.menu.close();mouseCapture(window,true);return;}if(!scene.menu.hasGame||scene.menu.open)return;if(!scene.mapAvailable()){scene.notice=L"Auto Mapper not collected in this level";scene.noticeTicks=60;return;}if(scene.showAutoMap())mouseCapture(window,false);}
 LRESULT CALLBACK windowProc(HWND window,UINT message,WPARAM w,LPARAM l){
     switch(message){
@@ -2433,8 +2686,9 @@ LRESULT CALLBACK windowProc(HWND window,UINT message,WPARAM w,LPARAM l){
         case WM_SIZE:case WM_MOVE:if(mouseCaptured)confineMouse(window);break;
         case WM_SETCURSOR:if(mouseCaptured){SetCursor(nullptr);return TRUE;}break;
         case WM_MOUSEMOVE:{static LPARAM previousMouse=-1;if(l!=previousMouse){scene.menu.usingController=false;previousMouse=l;}}if(scene.hasMovies())return 0;if(scene.photoMode){if(scene.photoPointerMode&&scene.photoDofDragging&&(w&MK_LBUTTON)){auto p=menuPointer(window,l);auto track=scene.photoDofTrack(p[2],p[3]);scene.adjustPhotoDof(int(std::lround((p[0]-track.left)*100./std::max(1L,track.right-track.left))));}return 0;}if(scene.menu.open){auto p=menuPointer(window,l);if(scene.menu.mapDragging){if(w&MK_LBUTTON)scene.menu.mapDrag(p[0],p[1]);else{scene.menu.mapDragging=false;ReleaseCapture();}InvalidateRect(window,nullptr,FALSE);return 0;}
-            if((w&MK_LBUTTON)&&scene.menu.page=="modern-visuals"&&scene.menu.selection==0){int line=std::clamp(p[3]/27,20,34),top=p[3]/5;if(p[1]>=top&&p[1]<top+line){menuCommand(window,scene.menu.click(p[0],p[1],p[2],p[3],true));return 0;}}if(scene.menu.hover(p[0],p[1],p[2],p[3]))menuCommand(window,ExplorerMenu::None);return 0;}break;
-        case WM_LBUTTONDOWN:if(scene.replaying&&!scene.photoMode)return 0;scene.menu.usingController=false;if(scene.photoMode&&scene.photoPointerMode){auto p=menuPointer(window,l);auto track=scene.photoDofTrack(p[2],p[3]);if(scene.photoShowUi&&p[1]>=track.top-6&&p[1]<=track.bottom+6&&p[0]>=track.left-6&&p[0]<=track.right+6){scene.photoDofDragging=true;SetCapture(window);scene.adjustPhotoDof(int(std::lround((p[0]-track.left)*100./std::max(1L,track.right-track.left))));}return 0;}if(scene.hasMovies())return 0;if(scene.menu.open){auto p=menuPointer(window,l);if(scene.menu.mapGrab(p[0],p[1])){SetCapture(window);return 0;}   // drag the automap round
+            if((w&MK_LBUTTON)&&scene.menu.draggingFov()){menuCommand(window,scene.menu.click(p[0],p[1],p[2],p[3],true));return 0;}   /* the FOV slider follows the mouse wherever it goes until the button is let go */if(scene.menu.hover(p[0],p[1],p[2],p[3]))menuCommand(window,ExplorerMenu::None);return 0;}break;
+        case WM_LBUTTONDOWN:if(scene.replaying&&!scene.photoMode)return 0;scene.menu.usingController=false;if(scene.photoMode&&scene.photoPointerMode){auto p=menuPointer(window,l);auto track=scene.photoDofTrack(p[2],p[3]);if(scene.photoShowUi&&p[1]>=track.top-6&&p[1]<=track.bottom+6&&p[0]>=track.left-6&&p[0]<=track.right+6){scene.photoDofDragging=true;SetCapture(window);scene.adjustPhotoDof(int(std::lround((p[0]-track.left)*100./std::max(1L,track.right-track.left))));}return 0;}if(scene.hasMovies()){scene.movie.skip();return 0;}   /* a click skips a movie too (playtest 2026-12-17) */
+if(scene.menu.open){auto p=menuPointer(window,l);if(scene.menu.mapGrab(p[0],p[1])){SetCapture(window);return 0;}   // drag the automap round
             menuCommand(window,scene.menu.click(p[0],p[1],p[2],p[3]));return 0;}if(!mouseCaptured){mouseCapture(window,true);return 0;}if(scene.photoMode)return 0;return windowProc(window,WM_KEYDOWN,VK_LBUTTON,0);
         case WM_RBUTTONDOWN:case WM_MBUTTONDOWN:scene.menu.usingController=false;if(scene.hasMovies())return 0;if(scene.menu.open){menuCommand(window,scene.menu.key(message==WM_RBUTTONDOWN?VK_RBUTTON:VK_MBUTTON));return 0;}if(scene.photoMode)return 0;return windowProc(window,WM_KEYDOWN,message==WM_RBUTTONDOWN?VK_RBUTTON:VK_MBUTTON,0);
         case WM_RBUTTONUP:case WM_MBUTTONUP:held[message==WM_RBUTTONUP?VK_RBUTTON:VK_MBUTTON]=false;return 0;
@@ -2443,7 +2697,7 @@ LRESULT CALLBACK windowProc(HWND window,UINT message,WPARAM w,LPARAM l){
             if(scene.hasMovies()||scene.replaying)return TRUE;if(scene.menu.open){if(scene.menu.remapping())menuCommand(window,scene.menu.key(vk));return TRUE;}
             if(!scene.photoMode)windowProc(window,WM_KEYDOWN,vk,0);return TRUE;}
         case WM_XBUTTONUP:held[GET_XBUTTON_WPARAM(w)==XBUTTON1?VK_XBUTTON1:VK_XBUTTON2]=false;return TRUE;
-        case WM_LBUTTONUP:if(scene.photoDofDragging){scene.photoDofDragging=false;ReleaseCapture();}if(scene.menu.mapDragging){scene.menu.mapDragging=false;ReleaseCapture();}held[VK_LBUTTON]=false;return 0;
+        case WM_LBUTTONUP:scene.menu.dragRow=-1;if(scene.photoDofDragging){scene.photoDofDragging=false;ReleaseCapture();}if(scene.menu.mapDragging){scene.menu.mapDragging=false;ReleaseCapture();}held[VK_LBUTTON]=false;return 0;
         case WM_CHAR:scene.menu.usingController=false;if(scene.hasMovies())return 0;if(scene.menu.open){scene.menu.inputCharacter(wchar_t(w));return 0;}break;
         case WM_MOUSEWHEEL:scene.menu.usingController=false;if(scene.menu.open&&scene.menu.remapping()){menuCommand(window,scene.menu.key(GET_WHEEL_DELTA_WPARAM(w)>0?ExplorerMenu::WheelUp:ExplorerMenu::WheelDown));return 0;}if(scene.menu.open&&scene.menu.page=="mission"){scene.menu.scrollMission(GET_WHEEL_DELTA_WPARAM(w)>0?-3:3);InvalidateRect(window,nullptr,FALSE);return 0;}if(scene.menu.open&&scene.menu.page=="map"&&scene.menu.mapAutoMapper){const bool in=GET_WHEEL_DELTA_WPARAM(w)>0;if(in!=scene.menu.mapZoomed){scene.menu.zoomMap(in);scene.audio->playMenu(0);scene.menu.soundEvent=-1;InvalidateRect(window,nullptr,FALSE);}return 0;}if(scene.photoMode){int delta=GET_WHEEL_DELTA_WPARAM(w)>0?1:-1;scene.photoSpeed=std::clamp(scene.photoSpeed+delta*4.0,4.0,120.0);scene.photoNotice=L"Camera Speed: "+std::to_wstring(int(scene.photoSpeed));scene.photoNoticeTicks=45;return 0;}{const unsigned wheel=GET_WHEEL_DELTA_WPARAM(w)>0?ExplorerMenu::WheelUp:ExplorerMenu::WheelDown;   // bound: a tap of that "key"
             if(!scene.menu.open&&!scene.replaying&&!scene.hasMovies()&&scene.menu.bound(wheel)){windowProc(window,WM_KEYDOWN,wheel,0);held[wheel]=false;return 0;}}
@@ -2492,8 +2746,8 @@ LRESULT CALLBACK windowProc(HWND window,UINT message,WPARAM w,LPARAM l){
             const auto fit=explorerFit(rw,rh,resolution.width,resolution.height);
             const double scale=std::min({1.,double(resolution.width)/fit.width,double(resolution.height)/fit.height});
             rw=std::max(1,int(rw*scale));rh=std::max(1,int(rh*scale));
-        }{auto aspect=ExplorerAspects[scene.menu.aspect];auto fit=explorerFit(rw,rh,aspect.x?aspect.x:int(r.right),aspect.y?aspect.y:int(r.bottom));rw=fit.width;rh=fit.height;}if(gpuRenderer){gpuRenderer->setPhotoFilter(scene.photoMode?scene.photoFilter:0);gpuRenderer->setDepthOfField(scene.photoMode?scene.photoDof/100.f:0);int uw=rw,uh=rh;if((scene.hasMovies()||!scene.menu.open&&!scene.mission.briefing)&&rh>480){uh=480;uw=std::max(1,int(std::lround(double(rw)*uh/rh)));}if(g_split.views()){g_split.paint(*gpuRenderer,rw,rh,uw,uh);DeleteDC(back);EndPaint(window,&paint);return 0;}   /* split-screen: two views */
-        auto target=gpuRenderer->begin(rw,rh,uw,uh);try{scene.draw(target,uw,uh,gpuRenderer.get());}catch(const std::exception& e){static std::string last;if(last!=e.what()){last=e.what();SYSTEMTIME st;GetLocalTime(&st);std::ofstream(scene.root/"decompilation/reports/runtime-errors.log",std::ios::app)<<st.wYear<<"-"<<st.wMonth<<"-"<<st.wDay<<" "<<st.wHour<<":"<<st.wMinute<<":"<<st.wSecond<<" draw: "<<e.what()<<'\n';ExplorerDiagnostics::error(std::string("draw: ")+e.what());}}   /* a frame that cannot be drawn is skipped and logged: an error escaping WM_PAINT aborts the game */scene.drawPerformance(target,uw,uh);gpuRenderer->finish(scene.hasMovies()||(scene.menu.open&&!scene.picturePreview())||scene.mission.briefing,scene.transitionBrightness());DeleteDC(back);EndPaint(window,&paint);return 0;}auto bitmap=CreateCompatibleBitmap(dc,rw,rh);auto old=SelectObject(back,bitmap);try{if(g_split.views())g_split.paint(back,rw,rh);else{scene.draw(back,rw,rh);if(scene.crtGameActive())scene.applyCrt(back,rw,rh);}}catch(const std::exception& e){static std::string last;if(last!=e.what()){last=e.what();SYSTEMTIME st;GetLocalTime(&st);std::ofstream(scene.root/"decompilation/reports/runtime-errors.log",std::ios::app)<<st.wYear<<"-"<<st.wMonth<<"-"<<st.wDay<<" "<<st.wHour<<":"<<st.wMinute<<":"<<st.wSecond<<" draw: "<<e.what()<<'\n';ExplorerDiagnostics::error(std::string("draw: ")+e.what());}}   /* a frame that cannot be drawn is skipped and logged: an error escaping WM_PAINT aborts the game */scene.drawPerformance(back,rw,rh);SetStretchBltMode(dc,COLORONCOLOR);auto fit=explorerFit(r.right,r.bottom,rw,rh);/* black only on the bars around the picture: clearing the whole window first put a black frame on screen between the fill and the copy (issue 60: Software renderer flicker) */ExcludeClipRect(dc,fit.x,fit.y,fit.x+fit.width,fit.y+fit.height);FillRect(dc,&r,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));SelectClipRgn(dc,nullptr);StretchBlt(dc,fit.x,fit.y,fit.width,fit.height,back,0,0,rw,rh,SRCCOPY);SelectObject(back,old);DeleteObject(bitmap);DeleteDC(back);EndPaint(window,&paint);return 0;}}
+        }{auto aspect=ExplorerAspects[scene.menu.aspect];auto fit=explorerFit(rw,rh,aspect.x?aspect.x:int(r.right),aspect.y?aspect.y:int(r.bottom));rw=fit.width;rh=fit.height;}if(gpuRenderer){gpuRenderer->setPhotoFilter(scene.photoMode?scene.photoFilter:0);gpuRenderer->setRetro(ExplorerMenu::retroDivisor(scene.menu.retroResolution),scene.menu.retroResolution==ExplorerMenu::RetroOriginal,scene.menu.ps1Wobble,scene.menu.integerScaling);gpuRenderer->setDither(scene.menu.ps1Dither);gpuRenderer->setDepthOfField(scene.photoMode?scene.photoDof/100.f:0);int uw=rw,uh=rh;if((scene.hasMovies()||!scene.menu.open&&!scene.mission.briefing)&&rh>480){uh=480;uw=std::max(1,int(std::lround(double(rw)*uh/rh)));}if(g_split.views()){g_split.paint(*gpuRenderer,rw,rh,uw,uh);DeleteDC(back);EndPaint(window,&paint);return 0;}   /* split-screen: two views */
+        auto target=gpuRenderer->begin(rw,rh,uw,uh);try{scene.draw(target,uw,uh,gpuRenderer.get());}catch(const std::exception& e){static std::string last;if(last!=e.what()){last=e.what();SYSTEMTIME st;GetLocalTime(&st);std::ofstream(scene.root/"decompilation/reports/runtime-errors.log",std::ios::app)<<st.wYear<<"-"<<st.wMonth<<"-"<<st.wDay<<" "<<st.wHour<<":"<<st.wMinute<<":"<<st.wSecond<<" draw: "<<e.what()<<'\n';ExplorerDiagnostics::error(std::string("draw: ")+e.what());}}   /* a frame that cannot be drawn is skipped and logged: an error escaping WM_PAINT aborts the game */scene.drawPerformance(target,uw,uh);gpuRenderer->finish(scene.hasMovies()||(scene.menu.open&&!scene.picturePreview())||scene.mission.briefing,scene.transitionBrightness());DeleteDC(back);EndPaint(window,&paint);return 0;}auto bitmap=CreateCompatibleBitmap(dc,rw,rh);auto old=SelectObject(back,bitmap);try{if(g_split.views())g_split.paint(back,rw,rh);else{scene.draw(back,rw,rh);if(scene.crtGameActive()||scene.scanlineStrength())scene.applyCrt(back,rw,rh);}}catch(const std::exception& e){static std::string last;if(last!=e.what()){last=e.what();SYSTEMTIME st;GetLocalTime(&st);std::ofstream(scene.root/"decompilation/reports/runtime-errors.log",std::ios::app)<<st.wYear<<"-"<<st.wMonth<<"-"<<st.wDay<<" "<<st.wHour<<":"<<st.wMinute<<":"<<st.wSecond<<" draw: "<<e.what()<<'\n';ExplorerDiagnostics::error(std::string("draw: ")+e.what());}}   /* a frame that cannot be drawn is skipped and logged: an error escaping WM_PAINT aborts the game */scene.drawPerformance(back,rw,rh);SetStretchBltMode(dc,COLORONCOLOR);auto fit=explorerFit(r.right,r.bottom,rw,rh);if(scene.menu.retroResolution==ExplorerMenu::RetroOriginal&&scene.menu.integerScaling)fit=explorerIntegerFrame(fit);/* black only on the bars around the picture: clearing the whole window first put a black frame on screen between the fill and the copy (issue 60: Software renderer flicker) */ExcludeClipRect(dc,fit.x,fit.y,fit.x+fit.width,fit.y+fit.height);FillRect(dc,&r,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));SelectClipRgn(dc,nullptr);StretchBlt(dc,fit.x,fit.y,fit.width,fit.height,back,0,0,rw,rh,SRCCOPY);SelectObject(back,old);DeleteObject(bitmap);DeleteDC(back);EndPaint(window,&paint);return 0;}}
     return DefWindowProcW(window,message,w,l);
 }
 void preview(const fs::path& path){int width=1100,height=700;auto dc=GetDC(nullptr),back=CreateCompatibleDC(dc);auto bitmap=CreateCompatibleBitmap(dc,width,height);auto old=SelectObject(back,bitmap);scene.draw(back,width,height);scene.drawPerformance(back,width,height);SelectObject(back,old);
@@ -2643,6 +2897,193 @@ void levelSoak(){
 }
 // Developer check: draw a campaign level from every third open cell, four ways (--render-sweep <code>), logging
 // each view to decompilation/reports/render_sweep.txt before it is drawn (a crash leaves the last one).
+// Development (--dos-map-survey): the DOS release's own network maps (GameData/CD/SECT90, L900-L909, not on the PS1), loaded
+// from the user's own disc only to study them: a plan of each (reports/dos_maps/L90x-plan.ppm) and a view from its start
+// (L90x-view.ppm), with what it holds in reports/dos_maps/survey.txt; white dots are its path nodes, where a DOS network
+// game put players (a random node at the start, one of the first 64 on a respawn: TRILOGY.EXE 0x109e5, 0x10482, 0x3fcd8).
+// Nothing is copied anywhere.
+// ---- The Deathmatch lobby's map pictures ----
+// Each network map drawn by the game itself, from the player's own installed data, the first time the lobby shows it, and
+// kept in decompilation/user/previews (nothing from the game's data goes in the repository). The view: of the open floor
+// cells and 16 directions, the one that sees farthest (rays across a 70 degree fan), at eye height, with no HUD or gun.
+namespace versus_preview {
+constexpr unsigned Width=640,Height=360,Version=2;
+inline fs::path cachePath(const fs::path& root,unsigned map){return root/("decompilation/user/previews/L"+std::to_string(900+map)+"-v"+std::to_string(Version)+".bmp");}
+inline bool readBmp(const fs::path& path,ExplorerMenu::MapPicture& out){
+    std::ifstream f(path,std::ios::binary);BITMAPFILEHEADER file{};BITMAPINFOHEADER info{};if(!f.read(reinterpret_cast<char*>(&file),sizeof(file))||!f.read(reinterpret_cast<char*>(&info),sizeof(info)))return false;
+    if(file.bfType!=0x4d42||info.biBitCount!=32||info.biWidth!=int(Width)||info.biHeight!=-int(Height))return false;
+    f.seekg(file.bfOffBits);std::vector<unsigned> px(size_t(Width)*Height);if(!f.read(reinterpret_cast<char*>(px.data()),std::streamsize(px.size()*4)))return false;
+    out.width=Width;out.height=Height;out.pixels=std::move(px);return true;}
+inline void writeBmp(const fs::path& path,const std::vector<unsigned>& px){
+    fs::create_directories(path.parent_path());const auto temporary=fs::path(path.wstring()+L".new");
+    {std::ofstream f(temporary,std::ios::binary|std::ios::trunc);BITMAPINFOHEADER info{};info.biSize=sizeof(info);info.biWidth=Width;info.biHeight=-int(Height);info.biPlanes=1;info.biBitCount=32;
+     BITMAPFILEHEADER file{};file.bfType=0x4d42;file.bfOffBits=sizeof(file)+sizeof(info);file.bfSize=DWORD(file.bfOffBits+px.size()*4);
+     f.write(reinterpret_cast<const char*>(&file),sizeof(file));f.write(reinterpret_cast<const char*>(&info),sizeof(info));f.write(reinterpret_cast<const char*>(px.data()),std::streamsize(px.size()*4));}
+    std::error_code e;fs::rename(temporary,path,e);}
+inline bool render(const fs::path& root,unsigned map,ExplorerMenu::MapPicture& out){
+    const auto level=versusArenaPath(root,map);if(level.empty()||!fs::exists(level))return false;   /* maps 1-5 are the player's own PS1 levels, patched (ExplorerArenas.h) */
+    auto p=std::make_unique<Scene>();p->root=root;p->level=level;p->menu.levelFades=false;p->menu.sfx=0;p->menu.music=0;p->arenaPatch=versusArenaPatch(map);p->load();p->audio->pause(true);p->interpolate=false;p->mission.briefing=false;p->menu.open=false;
+    auto m=p->mem();const int width=m.w(0xa0c30),height=m.w(0xa0c32);const unsigned grid=m.d(0xa0c40);
+    auto open=[&](int cx,int cz){if(cx<0||cz<0||cx>=width||cz>=height)return false;const unsigned c=grid+unsigned(cz*width+cx)*16,attr=m.b(c+10);return !(attr>=20&&attr<45)&&!(m.b(c+7)&128)&&m.b(c+13)>m.b(c+11)+40;};
+    double bestScore=-1;int bestX=0,bestZ=0,bestYaw=0;
+    m.d(0x2365e0,0);m.d(0x22ceb8,0);m.w(0xa0c1a,0);   /* as a Deathmatch starts: the map's 4 parked network bodies go */
+    const unsigned nodes=m.d(0xa0c50),count=std::min<unsigned>(m.w(0xa0c18),64);
+    for(unsigned node=0;node<count;++node){const int cx=m.b(nodes+node*8),cz=m.b(nodes+node*8+1);   /* the Deathmatch spawn points: inside the play area */
+        if(!open(cx,cz))continue;
+        for(int d=0;d<16;++d){double score=0;
+            for(int r=-4;r<=4;++r){const double a=(d*22.5+r*8.75)*Pi/180;double len=0;for(;len<6144;len+=128){const double x=cx*512+256+std::sin(a)*len,z=cz*512+256+std::cos(a)*len;if(!open(int(x)/512,int(z)/512))break;}score+=std::min(len,6144.);}
+            if(score>bestScore){bestScore=score;bestX=cx;bestZ=cz;bestYaw=d;}}}
+    if(bestScore<0)return false;
+    const unsigned wx=unsigned(bestX)*512+256,wz=unsigned(bestZ)*512+256;
+    p->player.position={short(int(wx)-p->player.originX),short(floorHeight(p->grid,wx,wz)),short(int(wz)-p->player.originZ)};p->previousPosition=p->player.position;p->player.currentCell=p->grid.index(wx,wz);
+    for(unsigned a=0;a<3;++a)m.w(0xa0a48+a*2,p->player.position[a]);p->yaw=int(std::lround(bestYaw*22.5*4096/360.))&4095;p->pitch=0;p->menu.godMode=true;
+    for(unsigned t=0;t<60;++t){p->yaw=int(std::lround(bestYaw*22.5*4096/360.))&4095;p->pitch=0;p->tick(0,0);}   /* lights, doors and the view settle */
+    p->photoMode=true;p->photoCapturing=true;p->photoShowUi=false;p->photoDof=0;p->photoFov=80;
+    p->photoX=p->player.position[0];p->photoY=p->player.position[1]+Scene::StillEyeBob;p->photoZ=p->player.position[2];p->photoYaw=p->yaw;p->photoPitch=0;p->photoRoll=0;
+    BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=Width;info.bmiHeader.biHeight=-int(Height);info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;
+    void* bits=nullptr;auto dc=CreateCompatibleDC(nullptr);auto bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&bits,nullptr,0);if(!bitmap){DeleteDC(dc);return false;}auto previous=SelectObject(dc,bitmap);
+    p->draw(dc,Width,Height);GdiFlush();std::vector<unsigned> px(size_t(Width)*Height);std::memcpy(px.data(),bits,px.size()*4);
+    SelectObject(dc,previous);DeleteObject(bitmap);DeleteDC(dc);
+    {std::array<unsigned char,256> lift{};for(unsigned v=0;v<256;++v)lift[v]=(unsigned char)std::min(255.,255*std::pow(v/255.,.72)*1.08);   /* the arenas are dim: lifted a little for the lobby */
+     for(auto& c:px)c=0xff000000u|unsigned(lift[(c>>16)&255])<<16|unsigned(lift[(c>>8)&255])<<8|lift[c&255];}
+    writeBmp(cachePath(root,map),px);out.width=Width;out.height=Height;out.pixels=std::move(px);return true;}
+inline bool get(const fs::path& root,unsigned map,ExplorerMenu::MapPicture& out){
+    if(map>=10)return false;if(readBmp(cachePath(root,map),out))return true;
+    try{return render(root,map,out);}catch(const std::exception& e){ExplorerDiagnostics::error(std::string("Deathmatch map picture: ")+e.what());return false;}}
+}
+inline bool lobbyPicture(unsigned map,ExplorerMenu::MapPicture& out){   /* the lobby's: read the cache; make missing ones in the background, once a run */
+    if(map>=10)return false;if(versus_preview::readBmp(versus_preview::cachePath(scene.root,map),out))return true;
+    static bool started=false;if(started)return false;started=true;
+    wchar_t self[MAX_PATH]{};GetModuleFileNameW(nullptr,self,MAX_PATH);std::wstring command=L"\""+std::wstring(self)+L"\" --map-pictures";
+    STARTUPINFOW si{};si.cb=sizeof(si);PROCESS_INFORMATION pi{};
+    if(CreateProcessW(nullptr,command.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW|BELOW_NORMAL_PRIORITY_CLASS,nullptr,nullptr,&si,&pi)){CloseHandle(pi.hThread);CloseHandle(pi.hProcess);}
+    return false;}
+void makeMapPictures(){for(unsigned map=0;map<10;++map){ExplorerMenu::MapPicture picture;versus_preview::get(scene.root,map,picture);}}
+void lobbyPictureTest(){   /* the Deathmatch lobby with 8 players, drawn to a picture (Team Deathmatch, as a guest); checks the rows line up with the mouse */
+    ExplorerMenu menu;menu.load(scene.root,scene.root/"decompilation/reports/lobby_picture_fixture");menu.versusMapName=[](unsigned i){return i==2?std::wstring(L"Medical Lab"):L"Map "+std::to_wstring(i+1);};
+    menu.versusPreview=[](unsigned map,ExplorerMenu::MapPicture& out){return versus_preview::get(scene.root,map,out);};
+    menu.open=true;menu.page="coop-lobby";menu.coopSession=true;menu.coopHost=false;menu.coopMode=4;menu.versusMap=2;menu.versusLimit=1;menu.lobbyYou=3;menu.coopTeam=1;menu.selection=0;
+    const wchar_t* names[]={L"Shockwave",L"Hicks",L"Bishop",L"Vasquez",L"Hudson",L"Ripley",L"Apone",L"Drake"};const unsigned exps[]={52000,9000,0,26000,1200,80000,15000,400};
+    for(unsigned id=0;id<8;++id)menu.lobbySeats.push_back({id,id%3!=1,id%2,exps[id],names[id]});
+    menu.lobbyNote=L"Connected to host 198.51.100.7:27015.\nWaiting for the host to start.";
+    if(!menu.versusLobby())throw std::runtime_error("The Deathmatch lobby layout is not in use");
+    BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=1280;info.bmiHeader.biHeight=-720;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;
+    void* bits=nullptr;auto dc=CreateCompatibleDC(nullptr);auto bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&bits,nullptr,0);auto previous=SelectObject(dc,bitmap);
+    menu.draw(dc,1280,720);GdiFlush();
+    std::ofstream f(scene.root/"decompilation/reports/lobby-picture.ppm",std::ios::binary);f<<"P6\n1280 720\n255\n";for(unsigned i=0;i<1280u*720;++i){const unsigned c=static_cast<unsigned*>(bits)[i];const char rgb[3]{char((c>>16)&255),char((c>>8)&255),char(c&255)};f.write(rgb,3);}
+    SelectObject(dc,previous);DeleteObject(bitmap);DeleteDC(dc);
+    {   /* small and 4:3, with a controller: drawn too, for a look */
+     menu.usingController=true;info.bmiHeader.biWidth=800;info.bmiHeader.biHeight=-600;dc=CreateCompatibleDC(nullptr);bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&bits,nullptr,0);previous=SelectObject(dc,bitmap);menu.draw(dc,800,600);GdiFlush();
+     std::ofstream g(scene.root/"decompilation/reports/lobby-picture-small.ppm",std::ios::binary);g<<"P6\n800 600\n255\n";for(unsigned i=0;i<800u*600;++i){const unsigned c=static_cast<unsigned*>(bits)[i];const char rgb[3]{char((c>>16)&255),char((c>>8)&255),char(c&255)};g.write(rgb,3);}
+     SelectObject(dc,previous);DeleteObject(bitmap);DeleteDC(dc);menu.usingController=false;}
+    {const auto [top,line]=menuRows("coop-lobby",720,4,false);
+     for(unsigned row=0;row<3;++row){menu.selection=row?0:1;menu.hover(1280*25/100,top+int(row)*line+line/2,1280,720);if(menu.selection!=row)throw std::runtime_error("Lobby row "+std::to_string(row)+" is not where the mouse finds it");}
+     menu.selection=0;menu.hover(1280*75/100,top+line*3/2,1280,720);if(menu.selection!=0)throw std::runtime_error("The player list answers the mouse like a menu row");}
+    std::error_code e;fs::remove_all(scene.root/"decompilation/reports/lobby_picture_fixture",e);std::ofstream(scene.root/"decompilation/reports/lobby_picture.txt")<<"passed"<<std::endl;
+}
+void pickupSpots(){   /* by hand: every network map's grid and pickups, for drawing a where-is-it map */
+    std::ofstream out(scene.root/"decompilation/reports/pickup-spots.txt");
+    for(unsigned n=900;n<910;++n){const auto path=scene.root/("GameData/CD/SECT90/L"+std::to_string(n)+"LEV.MAP");if(!fs::exists(path))continue;
+        scene.level=path;scene.load();auto m=scene.mem();const unsigned width=m.w(0xa0c30),height=m.w(0xa0c32),grid=m.d(0xa0c40);
+        out<<"map "<<n<<" "<<width<<" "<<height<<"\n";
+        for(unsigned c=0;c<width*height;++c){const unsigned attr=m.b(grid+c*16+10);out<<((attr>=20&&attr<45)?'#':m.b(grid+c*16+13)<=m.b(grid+c*16+11)?' ':'.');if(c%width==width-1)out<<"\n";}
+        for(unsigned c=0;c<width*height;++c)out<<"cell "<<unsigned(m.b(grid+c*16+10))<<" "<<unsigned(m.b(grid+c*16+11))<<" "<<unsigned(m.b(grid+c*16+13))<<" "<<unsigned(m.b(grid+c*16+7))<<"\n";
+        for(auto q:scene.pickups.active()){const unsigned cell=(m.d(q+0x1c)-grid)/16;out<<"pickup "<<unsigned(m.b(q+0x20))<<" "<<cell%width<<" "<<cell/width<<"\n";}   /* the live pickups, where play puts them */
+        {const unsigned nodes=m.d(0xa0c50);for(unsigned i=0;i<std::min<unsigned>(m.w(0xa0c18),64);++i)out<<"spawn "<<unsigned(m.b(nodes+i*8))<<" "<<unsigned(m.b(nodes+i*8+1))<<"\n";}
+        for(unsigned i=0;i<m.w(0xa0c20);++i){const unsigned d=m.d(0xa0c5c)+i*8;out<<"door "<<unsigned(m.b(d))<<" "<<unsigned(m.b(d+1))<<"\n";}
+    }
+}
+void arenaDiff(){   /* by hand, local only: --arena-diff: how each DOS network map differs from the PS1 level it was made from (reports/arena-diff.txt, git-ignored; the DOS files are only read here) */
+    std::ofstream out(scene.root/"decompilation/reports/arena-diff.txt");
+    struct Snap{unsigned w=0,h=0,ox=0,oz=0;std::vector<unsigned char> grid;std::vector<std::array<unsigned,5>> pickups;std::vector<std::array<unsigned,3>> objects;std::vector<std::array<unsigned,8>> nodes,doors;unsigned enemies=0,objectCount=0,lights=0,lifts=0;};
+    auto snap=[&](const fs::path& path){scene.level=path;scene.load();auto m=scene.mem();Snap s;s.w=m.w(0xa0c30);s.h=m.w(0xa0c32);s.ox=m.w(0xa0c34);s.oz=m.w(0xa0c36);
+        for(unsigned i=0;i<s.w*s.h*16;++i)s.grid.push_back(m.b(m.d(0xa0c40)+i));
+        for(auto q:scene.pickups.active()){const unsigned c=(m.d(q+0x1c)-m.d(0xa0c40))/16;s.pickups.push_back({unsigned(m.b(q+0x20)),c%s.w,c/s.w,unsigned(m.b(q+0x21)),unsigned(m.b(q+0x22))});}
+        for(unsigned i=0;i<m.w(0xa0c1e);++i){const unsigned r=m.d(0xa0c58)+i*16;s.objects.push_back({unsigned(m.b(r+2)),unsigned(m.b(r)),unsigned(m.b(r+1))});}
+        for(unsigned i=0;i<m.w(0xa0c18);++i){std::array<unsigned,8> r;for(unsigned k=0;k<8;++k)r[k]=m.b(m.d(0xa0c50)+i*8+k);s.nodes.push_back(r);}
+        for(unsigned i=0;i<m.w(0xa0c20);++i){std::array<unsigned,8> r;for(unsigned k=0;k<8;++k)r[k]=m.b(m.d(0xa0c5c)+i*8+k);s.doors.push_back(r);}
+        s.enemies=m.w(0xa0c1a);s.objectCount=m.w(0xa0c1e);s.lights=m.w(0xa0c3c);s.lifts=m.w(0xa0c22);return s;};
+    for(auto [dos,ps1]:std::vector<std::pair<unsigned,std::string>>{{900,"111"},{901,"122"},{903,"141"},{907,"231"},{908,"311"}}){
+        const auto d=scene.root/("GameData/CD/SECT90/L"+std::to_string(dos)+"LEV.MAP");fs::path p;for(auto& e:fs::directory_iterator(scene.root/"GameData/PS1/CD"))if(fs::exists(e.path()/("L"+ps1+"LEV.MAP")))p=e.path()/("L"+ps1+"LEV.MAP");
+        if(!fs::exists(d)||p.empty())continue;const Snap a=snap(d),b=snap(p);
+        out<<"== "<<dos<<" vs "<<ps1<<": size "<<a.w<<"x"<<a.h<<" / "<<b.w<<"x"<<b.h<<" origin "<<a.ox<<","<<a.oz<<" / "<<b.ox<<","<<b.oz<<"\n";
+        out<<"enemies "<<a.enemies<<"/"<<b.enemies<<" objects "<<a.objectCount<<"/"<<b.objectCount<<" lights "<<a.lights<<"/"<<b.lights<<" lifts "<<a.lifts<<"/"<<b.lifts<<" doors "<<a.doors.size()<<"/"<<b.doors.size()<<" nodes "<<a.nodes.size()<<"/"<<b.nodes.size()<<" pickups "<<a.pickups.size()<<"/"<<b.pickups.size()<<"\n";
+        if(a.w!=b.w||a.h!=b.h)continue;
+        unsigned cells=0;std::map<unsigned,unsigned> bytes;for(unsigned c=0;c<a.w*a.h;++c){bool diff=false;for(unsigned k=0;k<16;++k)if(k>=8&&a.grid[c*16+k]!=b.grid[c*16+k]){diff=true;++bytes[k];}
+            if(diff){++cells;out<<"cell "<<c%a.w<<" "<<c/a.w;for(unsigned k=8;k<16;++k)out<<" "<<unsigned(a.grid[c*16+k])<<"/"<<unsigned(b.grid[c*16+k]);out<<"\n";}}
+        out<<"cells differing "<<cells<<" of "<<a.w*a.h<<" by byte:";for(auto [k,n]:bytes)out<<" +"<<k<<"="<<n;out<<"\n";
+        for(auto& d2:a.doors){bool same=false;for(auto& e:b.doors)same|=d2[0]==e[0]&&d2[1]==e[1];out<<"dos door "<<d2[0]<<" "<<d2[1]<<" flags "<<d2[2]<<" lock "<<d2[4]<<(same?"":" (new)")<<"\n";}
+        for(auto& e:b.doors){bool same=false;for(auto& d2:a.doors)same|=d2[0]==e[0]&&d2[1]==e[1];if(!same)out<<"ps1 door gone "<<e[0]<<" "<<e[1]<<"\n";}
+        for(auto& q:a.pickups)out<<"dos pickup "<<q[0]<<" "<<q[1]<<" "<<q[2]<<" "<<q[3]<<" "<<q[4]<<"\n";
+        for(auto& o:b.objects){bool kept=std::find(a.objects.begin(),a.objects.end(),o)!=a.objects.end();out<<"ps1 object "<<o[0]<<" "<<o[1]<<" "<<o[2]<<(kept?" kept":" gone")<<"\n";}
+        for(auto& o:a.objects)if(std::find(b.objects.begin(),b.objects.end(),o)==b.objects.end())out<<"dos object new "<<o[0]<<" "<<o[1]<<" "<<o[2]<<"\n";
+        for(unsigned i=0;i<std::min<size_t>(64,a.nodes.size());++i)out<<"dos spawn "<<a.nodes[i][0]<<" "<<a.nodes[i][1]<<"\n";
+    }
+}
+void mapPlans(){   /* by hand: --map-plans: each Deathmatch arena as an online match lays it out (pickups moved in, the online gun rules) and as the map file has it, for drawing printable plans (reports/map-plans.txt) */
+    std::ofstream out(scene.root/"decompilation/reports/map-plans.txt");
+    for(unsigned n=0;n<10;++n){const auto path=versusArenaPath(scene.root,n);if(path.empty())continue;
+        scene.arenaPatch=versusArenaPatch(n);scene.level=path;scene.load();scene.arenaPatch=nullptr;auto m=scene.mem();const unsigned width=m.w(0xa0c30),height=m.w(0xa0c32),grid=m.d(0xa0c40);
+        out<<"map "<<versusArenas[n].code<<" "<<width<<" "<<height<<"\n";
+        for(unsigned c=0;c<width*height;++c)out<<"cell "<<unsigned(m.b(grid+c*16+10))<<" "<<unsigned(m.b(grid+c*16+11))<<" "<<unsigned(m.b(grid+c*16+13))<<"\n";
+        for(auto q:scene.pickups.active()){const unsigned cell=(m.d(q+0x1c)-grid)/16;out<<"file "<<unsigned(m.b(q+0x20))<<" "<<cell%width<<" "<<cell/width<<"\n";}
+        {const unsigned nodes=m.d(0xa0c50);for(unsigned i=0;i<std::min<unsigned>(m.w(0xa0c18),64);++i)out<<"spawn "<<unsigned(m.b(nodes+i*8))<<" "<<unsigned(m.b(nodes+i*8+1))<<"\n";}
+        for(unsigned i=0;i<m.w(0xa0c20);++i){const unsigned d=m.d(0xa0c5c)+i*8;out<<"door "<<unsigned(m.b(d))<<" "<<unsigned(m.b(d+1))<<"\n";}
+        scene.menu.versusMap=n;scene.menu.versusLimit=0;g_split.testOnlineStart();
+        {auto o=scene.mem();const unsigned og=o.d(0xa0c40);for(auto q:scene.pickups.active()){const unsigned cell=(o.d(q+0x1c)-og)/16;out<<"online "<<unsigned(o.b(q+0x20))<<" "<<cell%width<<" "<<cell/width<<" "<<unsigned(o.b(q+0x21))<<"\n";}
+         if(const unsigned mid=g_split.testMiddle();mid!=~0u)out<<"online 4 "<<mid%width<<" "<<mid/width<<" 0\n";   /* the smartgun, due a minute in */
+         const unsigned nodes=o.d(0xa0c50);for(unsigned i=0;i<o.w(0xa0c18);++i)out<<"arena-spawn "<<unsigned(o.b(nodes+i*8))<<" "<<unsigned(o.b(nodes+i*8+1))<<"\n";
+         const auto& usable=g_split.testUsable();for(unsigned c=0;c<usable.size();++c)if(!usable[c])out<<"blocked "<<c%width<<" "<<c/width<<"\n";}
+        g_split.stop();coop.leave();
+    }
+}
+void versusPreviewSheet(){   /* by hand: every map's picture, side by side, for a look */
+    std::vector<unsigned> sheet(size_t(320*5)*180*2,0);
+    for(unsigned map=0;map<10;++map){ExplorerMenu::MapPicture pv;std::error_code e;fs::remove(versus_preview::cachePath(scene.root,map),e);if(!versus_preview::get(scene.root,map,pv))continue;
+        for(unsigned y=0;y<180;++y)for(unsigned x=0;x<320;++x)sheet[size_t((map/5)*180+y)*1600+(map%5)*320+x]=pv.pixels[size_t(y*2)*versus_preview::Width+x*2];}
+    std::ofstream f(scene.root/"decompilation/reports/versus-previews.ppm",std::ios::binary);f<<"P6\n1600 360\n255\n";for(auto c:sheet){const char rgb[3]{char((c>>16)&255),char((c>>8)&255),char(c&255)};f.write(rgb,3);}
+}
+void dosMapSurvey(){
+    const auto dir=scene.root/"decompilation/reports/dos_maps";fs::create_directories(dir);std::ofstream out(dir/"survey.txt");
+    BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=640;info.bmiHeader.biHeight=-480;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;
+    void* bits=nullptr;auto dc=CreateCompatibleDC(nullptr);auto bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&bits,nullptr,0);auto previous=SelectObject(dc,bitmap);
+    auto ppm=[&](const fs::path& path,unsigned w,unsigned h,const std::vector<unsigned>& px){std::ofstream f(path,std::ios::binary);f<<"P6\n"<<w<<" "<<h<<"\n255\n";for(auto c:px){const char rgb[3]{char((c>>16)&255),char((c>>8)&255),char(c&255)};f.write(rgb,3);}};
+    for(unsigned n=900;n<910;++n){
+        const auto path=scene.root/("GameData/CD/SECT90/L"+std::to_string(n)+"LEV.MAP");out<<"== L"<<n<<std::endl;if(!fs::exists(path)){out<<"missing"<<std::endl;continue;}
+        try{
+            scene.level=path;scene.load();scene.mission.briefing=false;scene.menu.open=false;auto m=scene.mem();
+            const unsigned width=m.w(0xa0c30),height=m.w(0xa0c32),grid=m.d(0xa0c40);
+            out<<"grid "<<width<<"x"<<height<<", enemies "<<m.w(0xa0c1a)<<", pickups "<<m.w(0xa0c1c)<<", doors "<<m.w(0xa0c20)<<", lifts "<<m.w(0xa0c22)<<", start cell "<<scene.player.currentCell%width<<","<<scene.player.currentCell/width<<std::endl;
+            std::map<unsigned,unsigned> pickupKinds,enemyKinds;unsigned open=0,low=255,high=0;
+            for(unsigned c=0;c<width*height;++c){const unsigned attr=m.b(grid+c*16+10);if(attr>=20&&attr<45)continue;++open;low=std::min<unsigned>(low,m.b(grid+c*16+11));high=std::max<unsigned>(high,m.b(grid+c*16+11));}
+            out<<"open cells "<<open<<", floor levels "<<low<<"-"<<high<<std::endl;
+            constexpr unsigned S=6;std::vector<unsigned> plan(size_t(width*S)*height*S,0x101010);
+            auto box=[&](unsigned cx,unsigned cz,unsigned colour,unsigned inset){for(unsigned y=inset;y<S-inset;++y)for(unsigned x=inset;x<S-inset;++x)plan[size_t(cz*S+y)*width*S+cx*S+x]=colour;};
+            for(unsigned c=0;c<width*height;++c){const unsigned attr=m.b(grid+c*16+10);if(attr>=20&&attr<45){box(c%width,c/width,attr<25?0x605040:0x3a3a3a,0);continue;}
+                if(m.b(grid+c*16+13)<=m.b(grid+c*16+11))continue;const unsigned v=60+(high>low?(m.b(grid+c*16+11)-low)*140/(high-low):70);box(c%width,c/width,v<<16|v<<8|v,0);}
+            for(unsigned i=0;i<m.w(0xa0c20);++i){const unsigned d=m.d(0xa0c5c)+i*8;box(m.b(d),m.b(d+1),0xe0c020,0);}
+            for(unsigned i=0;i<m.w(0xa0c22);++i){const unsigned l=m.d(0xa0c60)+i*16;for(unsigned z=m.b(l+1);z<unsigned(m.b(l+1))+m.b(l+3);++z)for(unsigned x=m.b(l);x<unsigned(m.b(l))+m.b(l+2);++x)if(x<width&&z<height)box(x,z,0x20b0c0,1);}
+            for(unsigned i=0;i<m.w(0xa0c1c);++i){const unsigned r=m.d(0xa0c54)+i*8,k=m.b(r+2);++pickupKinds[k];box(m.b(r),m.b(r+1),k>=1&&k<=4?0xff40ff:k>=9&&k<=14?0xff9020:k>=18&&k<=20?0x40ff80:0x4080ff,1);}
+            for(unsigned i=0;i<m.w(0xa0c1a);++i){const unsigned r=m.d(0xa0c48)+i*20;++enemyKinds[m.b(r)];box(m.b(r+1),m.b(r+2),0xff2020,2);}
+            {const unsigned nodes=m.d(0xa0c50),count=m.w(0xa0c18);unsigned respawn=0,onFloor=0;for(unsigned i=0;i<count;++i){const unsigned x=m.b(nodes+i*8),z=m.b(nodes+i*8+1);if(x>=width||z>=height)continue;
+                const unsigned attr=m.b(grid+(z*width+x)*16+10);onFloor+=!(attr>=20&&attr<45);respawn+=i<64;box(x,z,i<64?0xffffff:0x8080ff,2);}   /* the DOS network spawns: path nodes (respawns use the first 64) */
+             out<<"path nodes "<<count<<" (respawn pool "<<respawn<<"), on open floor "<<onFloor<<std::endl;}
+            box(scene.player.currentCell%width,scene.player.currentCell/width,0x00ff00,0);
+            out<<"pickup kinds:";for(auto [k,c]:pickupKinds)out<<" "<<k<<"x"<<c;out<<std::endl<<"enemy kinds:";for(auto [k,c]:enemyKinds)out<<" "<<k<<"x"<<c;out<<std::endl;
+            ppm(dir/("L"+std::to_string(n)+"-plan.ppm"),width*S,height*S,plan);
+            scene.menu.godMode=true;for(unsigned t=0;t<150;++t)scene.tick(0,0);scene.draw(dc,640,480);GdiFlush();std::vector<unsigned> view(640*480);   /* past the level's fade-in */std::memcpy(view.data(),bits,view.size()*4);ppm(dir/("L"+std::to_string(n)+"-view.ppm"),640,480,view);
+            {   /* the middle of the map, four ways (the path node nearest the centre) */
+                unsigned cx=width/2,cz=height/2;double best=1e30;for(auto i:scene.objects.entries){const auto r=m.d(0xa0c58)+i*16;const unsigned kind=m.b(0x320000+i*40+24);if(kind!=20&&kind!=25)continue;const double dx=m.b(r)-width/2.,dz=m.b(r+1)-height/2.;if(dx*dx+dz*dz<best){best=dx*dx+dz*dz;cx=m.b(r);cz=m.b(r+1);}}
+                unsigned x=cx*512u+256,z=cz*512u+256;x+=1024;
+                out<<"box room: crate cell "<<cx<<","<<cz<<std::endl;std::vector<unsigned> mid(640*480);
+                for(unsigned way=0;way<4;++way){scene.player.position={short(int(x)-scene.player.originX),short(floorHeight(scene.grid,x,z)),short(int(z)-scene.player.originZ)};scene.previousPosition=scene.player.position;scene.player.currentCell=scene.grid.index(x,z);scene.yaw=int(way*1024);scene.pitch=0;
+                    scene.tick(0,0);scene.draw(dc,640,480);GdiFlush();const auto* src=static_cast<const unsigned*>(bits);for(unsigned y=0;y<240;++y)for(unsigned xx=0;xx<320;++xx)mid[(y+(way/2)*240)*640+xx+(way%2)*320]=src[(y*2)*640+xx*2];}
+                ppm(dir/("L"+std::to_string(n)+"-mid.ppm"),640,480,mid);
+            }
+        }catch(const std::exception& error){out<<"failed: "<<error.what()<<std::endl;}
+    }
+    SelectObject(dc,previous);DeleteObject(bitmap);DeleteDC(dc);
+}
 void renderSweep(){
     std::wistringstream args(std::wstring(GetCommandLineW()).substr(std::wstring(GetCommandLineW()).find(L"--render-sweep")+14));
     std::wstring code;args>>code;
@@ -3652,6 +4093,8 @@ void secretEnemySelfTest(){
  std::ofstream out(scene.root/"decompilation/reports/secret_enemy_checks.json");out<<"{\"status\":\"passed\",\"maps\":"<<maps<<",\"secret_wall_objects\":"<<walls<<",\"chestburster_deaths\":"<<deaths<<"}";
 }
 void gpuSelfTest(unsigned backend){
+    /* the pixel checks expect a plain picture, whatever the player has saved */
+    const auto plain=[]{scene.menu.brightness=5;scene.menu.retroResolution=0;scene.menu.integerScaling=scene.menu.ps1Wobble=scene.menu.ps1Dither=scene.menu.scanlines=false;scene.menu.crtFilter=0;};plain();
     scene.fastOpaqueFaces=std::wstring_view(GetCommandLineW()).find(L"--no-fast-opaque")==std::wstring_view::npos;
  if(backend>2)backend=0;WNDCLASSW wc{};wc.lpfnWndProc=[](HWND w,UINT message,WPARAM a,LPARAM b)->LRESULT{if(message==WM_GETMINMAXINFO){auto limits=reinterpret_cast<MINMAXINFO*>(b);limits->ptMaxTrackSize={8192,8192};return 0;}return DefWindowProcW(w,message,a,b);};wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"TrilogyGpuCheck";RegisterClassW(&wc);RECT r{0,0,1280,800};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);HWND window=CreateWindowW(wc.lpszClassName,L"GPU check",WS_OVERLAPPEDWINDOW,0,0,r.right-r.left,r.bottom-r.top,nullptr,nullptr,wc.hInstance,nullptr);if(!window)throw std::runtime_error("Cannot create hidden GPU check window");
  auto gpu=std::make_unique<ExplorerGpu>();if(!gpu->initialize(window,scene.root,backend,false))throw std::runtime_error("Requested GPU backend unavailable");scene.menu.open=false;scene.mission.briefing=false;
@@ -3675,7 +4118,7 @@ void gpuSelfTest(unsigned backend){
  auto fade=scene.root/("decompilation/reports/gpu-"+tag+"-fade.bmp");for(unsigned frame=0;frame<4;++frame){auto dc=gpu->begin(640,480);RECT full{0,0,640,480};FillRect(dc,&full,(HBRUSH)GetStockObject(WHITE_BRUSH));if(frame==2)gpu->screenshot(fade);gpu->finish(true,0);}bmp=read(fade);if(pixel(640,400)!=0)throw std::runtime_error("GPU whole-frame fade or resized overlay failed");
 
  RECT resized{0,0,640,480};AdjustWindowRect(&resized,WS_OVERLAPPEDWINDOW,FALSE);SetWindowPos(window,nullptr,0,0,resized.right-resized.left,resized.bottom-resized.top,SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOZORDER);auto resizedImage=scene.root/("decompilation/reports/gpu-"+tag+"-resized.bmp");for(unsigned frame=0;frame<4;++frame){auto dc=gpu->begin(640,480);RECT all{0,0,640,480};FillRect(dc,&all,(HBRUSH)GetStockObject(WHITE_BRUSH));if(frame==2)gpu->screenshot(resizedImage);gpu->finish(true);}bmp=read(resizedImage);if(bmp.size()!=54+640*480*4||bmp[54]!=255||bmp[55]!=255||bmp[56]!=255)throw std::runtime_error("GPU swap-chain resize failed");
- scene.menu.load(scene.root);scene.menu.show(false);auto menuImage=scene.root/("decompilation/reports/gpu-"+tag+"-menu.bmp");for(unsigned frame=0;frame<4;++frame){auto dc=gpu->begin(640,480);scene.draw(dc,640,480,gpu.get());if(frame==2)gpu->screenshot(menuImage);gpu->finish(true);}scene.menu.open=false;
+ scene.menu.load(scene.root);plain();scene.menu.show(false);auto menuImage=scene.root/("decompilation/reports/gpu-"+tag+"-menu.bmp");for(unsigned frame=0;frame<4;++frame){auto dc=gpu->begin(640,480);scene.draw(dc,640,480,gpu.get());if(frame==2)gpu->screenshot(menuImage);gpu->finish(true);}scene.menu.open=false;
  RECT ultra{0,0,3840,2160};AdjustWindowRect(&ultra,WS_OVERLAPPEDWINDOW,FALSE);SetWindowPos(window,nullptr,0,0,ultra.right-ultra.left,ultra.bottom-ultra.top,SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOZORDER);auto image4k=scene.root/("decompilation/reports/gpu-"+tag+"-4k.bmp");for(unsigned frame=0;frame<4;++frame){auto dc=gpu->begin(3840,2160);scene.draw(dc,3840,2160,gpu.get());if(frame==2)gpu->screenshot(image4k);gpu->finish(false);}bmp=read(image4k);if(bmp.size()!=54+3840ull*2160*4||scene.lastWeaponBottom!=2159||!scene.lastTrackerPixels)throw std::runtime_error("4K rendering or HUD scaling failed: bytes="+std::to_string(bmp.size())+" bottom="+std::to_string(scene.lastWeaponBottom)+" tracker="+std::to_string(scene.lastTrackerPixels));
  auto compact4k=scene.root/("decompilation/reports/gpu-"+tag+"-4k-compact-ui.bmp");for(unsigned frame=0;frame<4;++frame){auto dc=gpu->begin(3840,2160,854,480);scene.draw(dc,854,480,gpu.get());if(frame==2)gpu->screenshot(compact4k);gpu->finish(false);}auto compactBmp=read(compact4k);if(compactBmp.size()!=54+3840ull*2160*4||scene.lastWeaponBottom!=479||!scene.lastTrackerPixels)throw std::runtime_error("Optimized 4K HUD or native target size failed");
  for(unsigned aspect:{1u,4u}){auto ratio=ExplorerAspects[aspect];auto fitted=explorerFit(3840,2160,ratio.x,ratio.y);auto capture=scene.root/("decompilation/reports/gpu-"+tag+"-aspect-"+std::to_string(aspect)+".bmp");for(unsigned frame=0;frame<4;++frame){auto dc=gpu->begin(fitted.width,fitted.height);RECT all{0,0,fitted.width,fitted.height};FillRect(dc,&all,(HBRUSH)GetStockObject(WHITE_BRUSH));if(frame==2)gpu->screenshot(capture);gpu->finish(true);}auto data=read(capture);auto at=[&](unsigned x,unsigned y){auto n=54+(y*3840+x)*4;return unsigned(data.at(n))|(unsigned(data.at(n+1))<<8)|(unsigned(data.at(n+2))<<16);};if(at(1920,1080)!=0xffffff||(fitted.x?at(1,1080):at(1920,1))!=0)throw std::runtime_error("Aspect ratio bars or viewport placement failed");}
@@ -3722,7 +4165,8 @@ void controlsWorldSelfTest(){
   if(!scene.menu.bound(VK_LEFT)||scene.menu.bound(VK_LBUTTON))throw std::runtime_error("Bound keys were not recognised");
   scene.menu.bindings=keep;
  }
- auto require=[](bool ok,const char* why){if(!ok)throw std::runtime_error(why);};auto fixture=scene.root/"decompilation/reports"/("controls_world_"+std::to_string(GetCurrentProcessId()));std::error_code cleanup;fs::remove_all(fixture,cleanup);ExplorerMenu options;options.load(scene.root,fixture);options.page="modern-visuals";options.selection=0;options.key(VK_RIGHT);require(options.fov==75,"FOV slider did not adjust");for(unsigned i=0;i<30;++i)options.key(VK_RIGHT);require(options.fov==110,"FOV upper bound failed");for(unsigned i=0;i<30;++i)options.key(VK_LEFT);require(options.fov==50,"FOV lower bound failed");options.click(640/3,480/5+10,640,480);require(options.fov==50,"FOV mouse slider minimum failed");options.click(640*2/3,480/5+10,640,480);require(options.fov==110,"FOV mouse slider maximum failed");options.page="display";options.selection=1;options.resolution=0;options.key(VK_LEFT);require(options.resolution==ExplorerResolutions.size()-1&&ExplorerResolutions.back().width==3840&&ExplorerResolutions.back().height==2160,"4K resolution or wrap failed");options.key(VK_RIGHT);require(options.resolution==0,"Resolution forward wrap failed");options.resolution=unsigned(ExplorerResolutions.size()-1);options.persist();options.page="display";options.selection=3;options.key(VK_RIGHT);require(options.aspect==1,"Aspect ratio option did not change");for(unsigned i=0;i<6;++i){auto ratio=ExplorerAspects[i];auto fitted=explorerFit(3840,2160,ratio.x,ratio.y);require(fitted.width>0&&fitted.height>0&&fitted.x>=0&&fitted.y>=0&&fitted.x*2+fitted.width<=3840&&fitted.y*2+fitted.height<=2160,"Aspect viewport escaped display");if(ratio.x)require(std::abs(double(fitted.width)/fitted.height-double(ratio.x)/ratio.y)<.003,"Aspect ratio distorted");}options.fov=90;options.page="controls";options.selection=8;options.key(VK_RETURN);options.key(VK_CONTROL);options.selection=9;options.key(VK_RETURN);options.key('G');options.persist();ExplorerMenu loaded;loaded.load(scene.root,fixture);require(loaded.aspect==1&&loaded.resolution==ExplorerResolutions.size()-1&&loaded.fov==90&&loaded.bindings[9]==VK_CONTROL&&loaded.bindings[10]=='G',"FOV/sprint/grenade controls did not persist");
+ auto require=[](bool ok,const char* why){if(!ok)throw std::runtime_error(why);};auto fixture=scene.root/"decompilation/reports"/("controls_world_"+std::to_string(GetCurrentProcessId()));std::error_code cleanup;fs::remove_all(fixture,cleanup);ExplorerMenu options;options.load(scene.root,fixture);const int fovY=480/5+8*std::max(20,480/27)+10;   /* the FOV row, ninth on Display */options.page="display";options.selection=8;options.key(VK_RIGHT);require(options.fov==75,"FOV slider did not adjust");for(unsigned i=0;i<30;++i)options.key(VK_RIGHT);require(options.fov==110,"FOV upper bound failed");for(unsigned i=0;i<30;++i)options.key(VK_LEFT);require(options.fov==50,"FOV lower bound failed");options.click(640/3,fovY,640,480);require(options.fov==50,"FOV mouse slider minimum failed");options.click(640*2/3,fovY,640,480);require(options.fov==110,"FOV mouse slider maximum failed");{const auto before=options.labels();options.click(640/2,fovY,640,480);const unsigned mid=options.fov;for(int y=fovY;y<fovY+190;y+=12)options.click(640/2+(y-fovY)/2,y,640,480,true);   /* playtest 2026-12-17: a drag that strays down the page */
+  require(options.fov>mid&&options.labels().size()==before.size()&&options.selection==8,"Dragging the FOV slider up or down changed other rows");for(unsigned i=0;i<before.size();++i)if(i!=8)require(options.labels()[i]==before[i],"Dragging the FOV slider changed another setting");options.dragRow=-1;}options.page="display";options.selection=1;options.resolution=0;options.key(VK_LEFT);require(options.resolution==ExplorerResolutions.size()-1&&ExplorerResolutions.back().width==3840&&ExplorerResolutions.back().height==2160,"4K resolution or wrap failed");options.key(VK_RIGHT);require(options.resolution==0,"Resolution forward wrap failed");options.resolution=unsigned(ExplorerResolutions.size()-1);options.persist();options.page="display";options.selection=3;options.key(VK_RIGHT);require(options.aspect==1,"Aspect ratio option did not change");for(unsigned i=0;i<6;++i){auto ratio=ExplorerAspects[i];auto fitted=explorerFit(3840,2160,ratio.x,ratio.y);require(fitted.width>0&&fitted.height>0&&fitted.x>=0&&fitted.y>=0&&fitted.x*2+fitted.width<=3840&&fitted.y*2+fitted.height<=2160,"Aspect viewport escaped display");if(ratio.x)require(std::abs(double(fitted.width)/fitted.height-double(ratio.x)/ratio.y)<.003,"Aspect ratio distorted");}options.fov=90;options.page="controls";options.selection=8;options.key(VK_RETURN);options.key(VK_CONTROL);options.selection=9;options.key(VK_RETURN);options.key('G');options.persist();ExplorerMenu loaded;loaded.load(scene.root,fixture);require(loaded.aspect==1&&loaded.resolution==ExplorerResolutions.size()-1&&loaded.fov==90&&loaded.bindings[9]==VK_CONTROL&&loaded.bindings[10]=='G',"FOV/sprint/grenade controls did not persist");
  unsigned panelChecks=0;for(bool alien:{false,true})for(unsigned kind:{22u,24u,26u,27u,32u})for(unsigned rotation=0;rotation<8;++rotation){scene.alienPanels=alien;unsigned model=kind==32?40:kind==22?13:kind==24?5:kind==26?17:9;if(kind!=32&&alien)model+=16;auto& mesh=scene.panelMeshes.at(model);double low[3]={1e9,1e9,1e9},high[3]={-1e9,-1e9,-1e9};for(auto v:mesh.vertices){double modelScale=kind==32?1:.875;double xyz[]={v.x*modelScale,v.y*modelScale,v.z*modelScale};for(unsigned c=0;c<3;++c){low[c]=std::min(low[c],xyz[c]);high[c]=std::max(high[c],xyz[c]);}}scene.logic.panels={{0,kind,rotation,0,0,0,0}};double angle=Pi-rotation*Pi/4;auto world=[&](double x,double z,double y){return Vec3s{short(std::lround(x*std::cos(angle)+z*std::sin(angle))),short(y),short(std::lround(-x*std::sin(angle)+z*std::cos(angle)))};};double middle=(low[0]+high[0])/2;auto a=world(middle,low[2]-512,low[1]),b=world(middle,high[2]+512,low[1]);require(scene.panelBlocks(a,b),"Panel permitted crossing its original model footprint");require(!scene.panelBlocks(world(high[0]+256,low[2]-512,low[1]),world(high[0]+256,high[2]+512,low[1])),"Panel blocked passing beside it");a[1]=b[1]=short(high[1]+1);require(!scene.panelBlocks(a,b),"Panel blocked movement on another floor");++panelChecks;}
  scene.load();auto m=scene.mem();scene.menu.open=false;scene.mission.briefing=false;scene.mission.remaining=0;scene.doors.entries.clear();scene.logic.panels.clear();scene.logic.lifts.clear();scene.objects.entries.clear();scene.pickups.clear();m.d(0x22ceb8,0);m.d(0x2365e0,0);for(unsigned i=0;i<scene.cells.size();++i){auto p=m.d(0xa0c40)+i*16;for(unsigned j=0;j<16;++j)m.b(p+j,0);m.b(p+13,128);}Vec3s origin{short((m.w(0xa0c30)/2)*512+256-m.w(0xa0c34)),0,short((m.w(0xa0c32)/2)*512+256-m.w(0xa0c36))};auto reset=[&](){scene.player.position=origin;scene.previousPosition=origin;scene.player.currentCell=scene.grid.index(origin[0]+scene.player.originX,origin[2]+scene.player.originZ);scene.player.health=100;scene.acceleration.speed=0;scene.yaw=scene.pitch=0;for(unsigned i=0;i<scene.cells.size();++i)m.b(m.d(0xa0c40)+i*16+12,0);};
  reset();for(unsigned i=0;i<30;++i)scene.tick(1,0,false);int walking=scene.player.position[2]-origin[2];require(scene.acceleration.speed==128,"Walk speed changed");reset();for(unsigned i=0;i<30;++i)scene.tick(1,0,true);int sprinting=scene.player.position[2]-origin[2];require(sprinting>walking+600&&scene.acceleration.speed==192,"Sprint did not increase actual movement");scene.tick(1,0,false);require(scene.acceleration.speed==128,"Releasing sprint did not restore walking");
@@ -3730,7 +4174,7 @@ void controlsWorldSelfTest(){
  scene.menu.fov=50;preview(scene.root/"decompilation/reports/fov-50-preview.bmp");double narrow=scene.aimFocal;int bottom=scene.lastWeaponBottom;scene.menu.fov=110;preview(scene.root/"decompilation/reports/fov-110-preview.bmp");require(scene.aimFocal<narrow&&scene.lastWeaponBottom==bottom&&bottom==699,"FOV changed weapon/HUD anchoring");scene.menu.fov=70;require(Scene::fovSpan(640,480)==640&&Scene::fovSpan(1920,1080)==1440&&Scene::fovSpan(3440,1440)==1920&&Scene::fovSpan(800,1000)==800,"Widescreen FOV did not keep the 4:3 view height");
  m.w(0xa0ad0,2);m.w(0xa0ac8,3);scene.grenadeRequested=true;scene.tick(0,0);auto p=m.d(0x236300);require(p&&m.b(p+30)==19&&m.b(p+28)==64&&m.w(p+24)==8&&m.w(0xa0ad0)==1&&m.w(0xa0ac8)==3,"Regular secondary did not use original seismic charge constructor/inventory");scene.tick(0,0);require(m.w(0xa0ad0)==1,"Secondary auto-repeated without a new press");resetProjectilePool(m);awardPickup(m,2,20,0);require(scene.hud.select(2),"Pulse rifle did not select for grenade check");scene.grenadeRequested=true;scene.tick(0,0);p=m.d(0x236300);require(p&&m.b(p+30)==12&&m.b(p+28)==48&&m.w(p+24)==16&&m.w(0xa0ac8)==2&&m.w(0xa0ad0)==1,"Pulse secondary did not use dedicated grenade inventory");scene.pitch=-150;scene.tick(0,0);preview(scene.root/"decompilation/reports/pulse-grenade-preview.bmp");scene.pitch=0;auto effects=scene.enemies->effects[0x2a3e0];for(unsigned i=0;i<70;++i){scene.enemies->tickProjectiles();scene.hud.tick();scene.hud.weapon();}require(!m.d(0x236300)&&scene.enemies->effects[0x2a3e0]>effects,"Pulse grenade did not detonate through original simulation");
  m.w(0xa0ab8,100);m.w(0xa0ac8,0);m.w(0xa0ad0,1);require(!scene.enemies->throwGrenade(origin,0,0,true)&&m.w(0xa0ad0)==1,"Empty pulse grenades consumed a regular charge");require(scene.enemies->throwGrenade(origin,0,0,false),"Regular grenade did not throw");effects=scene.enemies->effects[0x2a3e0];for(unsigned i=0;i<80;++i)scene.enemies->tickProjectiles();require(!m.d(0x236300)&&scene.enemies->effects[0x2a3e0]>effects,"Regular charge did not detonate");require(!scene.enemies->throwGrenade(origin,0,0,false),"Empty regular charges fired");
- scene.menu.load(scene.root,fixture);scene.menu.open=true;scene.menu.page="modern-visuals";scene.menu.selection=0;scene.menu.fov=90;preview(scene.root/"decompilation/reports/fov-options-preview.bmp");scene.menu.open=false;
+ scene.menu.load(scene.root,fixture);scene.menu.open=true;scene.menu.page="display";scene.menu.selection=8;scene.menu.fov=90;preview(scene.root/"decompilation/reports/fov-options-preview.bmp");scene.menu.open=false;
  // Free look off: the original hold-to-look. Look + Forward tilts up, speeding to 16 a tick, stopping at +128; let go
  // and it is level again in 16 ticks; Look alone changes nothing.
  {scene.pitch=0;scene.lookRate=0;scene.classicLook(true,1,1);require(scene.pitch==8,"Hold-to-look did not start at the original rate");scene.classicLook(true,1,1);require(scene.pitch==24,"Hold-to-look did not speed up");
@@ -3804,7 +4248,7 @@ void continueSelfTest(){
 void menuSelfTest(){
  auto require=[](bool value,const char* why){if(!value)throw std::runtime_error(why);};auto fixture=scene.root/"decompilation/reports"/("menu_test_"+std::to_string(GetCurrentProcessId()));{std::error_code stale;fs::remove_all(fixture,stale);}scene.menu.load(scene.root,fixture);scene.menu.show(false);auto& menu=scene.menu;require(menu.labels()==std::vector<std::wstring>({L"Play Game",L"Stats",L"Replays",L"Options",L"Exit"}),"Unsupported/main menu entries incorrect");menu.key(VK_DOWN);require(menu.soundEvent==0,"Menu movement cue missing");menu.key(VK_UP);require(menu.soundEvent==0&&menu.selection==0,"Menu return movement cue missing");require(menu.hover(550,525,1100,700)&&menu.soundEvent==0&&menu.selection==1,"Mouse hover cue missing");require(!menu.hover(550,526,1100,700)&&menu.soundEvent==-1,"Mouse movement replayed unchanged hover sound");menu.selection=0;
  preview(scene.root/"decompilation/reports/main-menu-preview.bmp");require(menu.key(VK_RETURN)==ExplorerMenu::None&&menu.page=="play"&&menu.labels()==std::vector<std::wstring>({L"Start",L"Load",L"Survival",L"Multiplayer",L"Enter Password",L"Back"}),"Play Game page missing or its entries incorrect");preview(scene.root/"decompilation/reports/play-menu-preview.bmp");menu.selection=0;require(menu.key(VK_RETURN)==ExplorerMenu::None&&menu.page=="new-difficulty"&&menu.soundEvent==1,"Start Game did not request difficulty/confirmation sound");preview(scene.root/"decompilation/reports/difficulty-menu-preview.bmp");menu.selection=1;require(menu.key(VK_RETURN)==ExplorerMenu::None&&menu.page=="new-mode"&&menu.labels()==std::vector<std::wstring>({L"Normal game",L"Randomised",L"Back"}),"Difficulty did not lead to the game type page");menu.selection=0;require(menu.key(VK_RETURN)==ExplorerMenu::Start&&!menu.open&&!menu.startRandomised,"Normal game did not start the game");
- menu.show(true);require(menu.key(VK_RETURN)==ExplorerMenu::Resume&&!menu.open,"Resume Game failed");menu.show(true);menu.key(VK_F1);require(menu.page=="options","Options entry did not open");menu.selection=2;menu.key(VK_RETURN);require(menu.page=="volume","Volume submenu failed");menu.sfx=100;menu.key(VK_LEFT);require(menu.sfx==95,"SFX volume slider did not change");menu.selection=1;menu.music=100;menu.key(VK_LEFT);require(menu.music==95,"Music volume slider did not change");menu.key(VK_ESCAPE);menu.selection=3;menu.key(VK_RETURN);require(menu.page=="controls","Controls submenu failed");menu.selection=4;menu.key(VK_RETURN);menu.key('Z');require(menu.bindings[4]=='Z',"Keyboard remapping failed");{const auto keep=menu.bindings;menu.selection=5;menu.key(VK_RETURN);menu.key(VK_XBUTTON1);require(menu.bindings[5]==VK_XBUTTON1&&menu.bindingName(VK_XBUTTON1)==L"Mouse 4","Mouse 4 could not be bound");menu.selection=6;menu.key(VK_RETURN);menu.key(ExplorerMenu::WheelDown);require(menu.bindings[6]==ExplorerMenu::WheelDown&&menu.bound(ExplorerMenu::WheelDown)&&menu.bindingName(ExplorerMenu::WheelUp)==L"Wheel up","The mouse wheel could not be bound");menu.selection=7;menu.key(VK_RETURN);menu.key(VK_XBUTTON2);require(menu.bindingName(menu.bindings[7])==L"Mouse 5","Mouse 5 could not be bound");menu.bindings=keep;}menu.selection=menu.bindingRows();menu.key(VK_RIGHT);require(menu.sensitivity==35,"Mouse sensitivity option failed");{const auto keep=scene.menu.sensitivity;scene.menu.sensitivity=3;scene.mouseCarry[0]=scene.mouseCarry[1]=0;int turned=0;for(unsigned i=0;i<10;++i)turned+=scene.mouseLook(1,0).first;require(turned==3&&scene.mouseLook(-10,-20)==std::pair<int,int>{-3,-6},"Low mouse sensitivity lost its fractions or its sign");scene.menu.sensitivity=keep;scene.mouseCarry[0]=scene.mouseCarry[1]=0;ExplorerMenu fine;fine.sensitivity=20;fine.page="controls";fine.selection=fine.bindingRows();fine.key(VK_LEFT);require(fine.sensitivity==19,"Mouse sensitivity did not step by 0.1 below 2.0");fine.sensitivity=1;fine.key(VK_LEFT);require(fine.sensitivity==1&&ExplorerMenu::sensitivityText(1)==L"0.1","Mouse sensitivity went below 0.1");const auto legacy=scene.root/"decompilation/reports/legacy_sensitivity_fixture";fs::create_directories(legacy/"decompilation/user");std::ofstream(legacy/"decompilation/user/settings.cfg")<<"sensitivity 2\n";ExplorerMenu old;old.load(scene.root,legacy);require(old.sensitivity==20,"An old whole-number mouse sensitivity did not load as the same speed");}
+ menu.show(true);require(menu.key(VK_RETURN)==ExplorerMenu::Resume&&!menu.open,"Resume Game failed");menu.show(true);menu.key(VK_F1);require(menu.page=="options","Options entry did not open");menu.selection=2;menu.key(VK_RETURN);require(menu.page=="volume","Volume submenu failed");menu.sfx=100;menu.key(VK_LEFT);require(menu.sfx==95,"SFX volume slider did not change");menu.selection=1;menu.music=100;menu.key(VK_LEFT);require(menu.music==95,"Music volume slider did not change");menu.key(VK_ESCAPE);menu.selection=3;menu.key(VK_RETURN);require(menu.page=="controls","Controls submenu failed");menu.selection=4;menu.key(VK_RETURN);menu.key('Z');require(menu.bindings[4]=='Z',"Keyboard remapping failed");{const auto keep=menu.bindings;menu.selection=5;menu.key(VK_RETURN);menu.key(VK_XBUTTON1);require(menu.bindings[5]==VK_XBUTTON1&&menu.bindingName(VK_XBUTTON1)==L"Mouse 4","Mouse 4 could not be bound");menu.selection=6;menu.key(VK_RETURN);menu.key(ExplorerMenu::WheelDown);require(menu.bindings[6]==ExplorerMenu::WheelDown&&menu.bound(ExplorerMenu::WheelDown)&&menu.bindingName(ExplorerMenu::WheelUp)==L"Wheel up","The mouse wheel could not be bound");menu.selection=7;menu.key(VK_RETURN);menu.key(VK_XBUTTON2);require(menu.bindingName(menu.bindings[7])==L"Mouse 5","Mouse 5 could not be bound");menu.bindings=keep;}menu.selection=menu.bindingRows();menu.key(VK_RIGHT);require(menu.sensitivity==31,"Mouse sensitivity option failed");   /* 0.1 a step all the way (3.0 -> 3.1) */{const auto keep=scene.menu.sensitivity;scene.menu.sensitivity=3;scene.mouseCarry[0]=scene.mouseCarry[1]=0;int turned=0;for(unsigned i=0;i<10;++i)turned+=scene.mouseLook(1,0).first;require(turned==3&&scene.mouseLook(-10,-20)==std::pair<int,int>{-3,-6},"Low mouse sensitivity lost its fractions or its sign");scene.menu.sensitivity=keep;scene.mouseCarry[0]=scene.mouseCarry[1]=0;ExplorerMenu fine;fine.sensitivity=20;fine.page="controls";fine.selection=fine.bindingRows();fine.key(VK_LEFT);require(fine.sensitivity==19,"Mouse sensitivity did not step by 0.1 below 2.0");fine.sensitivity=1;fine.key(VK_LEFT);require(fine.sensitivity==1&&ExplorerMenu::sensitivityText(1)==L"0.1","Mouse sensitivity went below 0.1");const auto legacy=scene.root/"decompilation/reports/legacy_sensitivity_fixture";fs::create_directories(legacy/"decompilation/user");std::ofstream(legacy/"decompilation/user/settings.cfg")<<"sensitivity 2\n";ExplorerMenu old;old.load(scene.root,legacy);require(old.sensitivity==20,"An old whole-number mouse sensitivity did not load as the same speed");}
  {   // the Mission page: the counts stay in view, a long briefing scrolls (keys and wheel), Back stays the only row
   const auto keepPage=menu.page;const auto keepSelection=menu.selection;const bool keepMap=menu.mapAutoMapper;
   menu.mapAutoMapper=false;menu.missionTitle=L"Test";menu.missionProgress=L"Crates: 1 / 2";menu.missionBriefing.clear();
@@ -3820,7 +4264,7 @@ void menuSelfTest(){
   menu.missionBriefing=L"Short.";menu.draw(dc,1280,720);require(menu.missionScrollMax==0&&menu.missionScroll==0,"A short briefing scrolled");
   SelectObject(dc,previous);DeleteObject(bitmap);DeleteDC(dc);
   menu.page=keepPage;menu.selection=keepSelection;menu.mapAutoMapper=keepMap;menu.missionBriefing.clear();menu.missionTitle.clear();menu.missionProgress.clear();
- }menu.selection=menu.bindingRows()+1;menu.key(VK_RETURN);require(menu.invert,"Mouse inversion option failed");{const auto controls=menu.labels();require(std::find(controls.begin(),controls.end(),std::wstring(L"Always run: Off"))==controls.end(),"Always run is still on the Controls page");}{const auto controlsPage=menu.page;const auto controlsRow=menu.selection;menu.page="modern-gameplay";const auto modern=menu.labels();menu.selection=unsigned(std::find(modern.begin(),modern.end(),std::wstring(L"Always run: Off"))-modern.begin());require(menu.selection<modern.size(),"Always run missing from Modern Enhancements");menu.key(VK_RETURN);require(menu.alwaysRun&&scene.menu.alwaysRun&&scene.sprinting(false)&&!scene.sprinting(true),"Always run did not run by default and walk on Sprint");menu.key(VK_RETURN);require(!menu.alwaysRun&&!scene.sprinting(false)&&scene.sprinting(true),"Always run off did not restore Sprint");menu.page=controlsPage;menu.selection=controlsRow;}menu.key(VK_ESCAPE);menu.selection=4;menu.key(VK_RETURN);menu.selection=2;menu.key(VK_RETURN);require(menu.difficulty==2,"Difficulty selection failed");menu.key(VK_ESCAPE);menu.selection=6;menu.key(VK_RETURN);require(menu.sway&&menu.headBob,"Camera sway toggle failed");menu.key(VK_RETURN);require(!menu.sway&&menu.headBob,"Camera sway did not step to bob only");menu.key(VK_RETURN);require(!menu.sway&&!menu.headBob,"Camera sway did not step to off");menu.key(VK_RETURN);require(menu.sway&&menu.headBob,"Camera sway did not step back to sway and bob");menu.selection=0;menu.key(VK_RETURN);require(menu.page=="display","Display submenu failed");menu.key(VK_RETURN);require(menu.displayMode==ExplorerMenu::Borderless,"Display mode option failed");menu.selection=1;menu.key(VK_RIGHT);require(menu.resolution==1,"Resolution option failed");menu.selection=8;menu.key(VK_RETURN);require(menu.page=="options"&&menu.selection==0,"Display submenu did not return to Options");menu.selection=1;menu.key(VK_RETURN);require(menu.page=="graphics","Graphics submenu failed");menu.selection=0;menu.key(VK_RETURN);require(menu.renderQuality==1,"Rendering quality option failed");preview(scene.root/"decompilation/reports/options-menu-preview.bmp");ExplorerMenu loaded;loaded.load(scene.root,fixture);require(loaded.sfx==95&&loaded.music==95&&loaded.bindings[4]=='Z'&&loaded.sensitivity==35&&loaded.invert&&loaded.difficulty==2&&loaded.displayMode==ExplorerMenu::Borderless&&loaded.resolution==1&&loaded.renderQuality==1&&loaded.sway&&loaded.headBob,"Menu settings did not survive relaunch");
+ }menu.selection=menu.bindingRows()+1;menu.key(VK_RETURN);require(menu.invert,"Mouse inversion option failed");{const auto controls=menu.labels();require(std::find(controls.begin(),controls.end(),std::wstring(L"Always run: Off"))==controls.end(),"Always run is still on the Controls page");}{const auto controlsPage=menu.page;const auto controlsRow=menu.selection;menu.page="modern-gameplay";const auto modern=menu.labels();menu.selection=unsigned(std::find(modern.begin(),modern.end(),std::wstring(L"Always run: Off"))-modern.begin());require(menu.selection<modern.size(),"Always run missing from Modern Enhancements");menu.key(VK_RETURN);require(menu.alwaysRun&&scene.menu.alwaysRun&&scene.sprinting(false)&&!scene.sprinting(true),"Always run did not run by default and walk on Sprint");menu.key(VK_RETURN);require(!menu.alwaysRun&&!scene.sprinting(false)&&scene.sprinting(true),"Always run off did not restore Sprint");menu.page=controlsPage;menu.selection=controlsRow;}menu.key(VK_ESCAPE);menu.selection=4;menu.key(VK_RETURN);menu.selection=2;menu.key(VK_RETURN);require(menu.difficulty==2,"Difficulty selection failed");menu.key(VK_ESCAPE);menu.selection=0;menu.key(VK_RETURN);require(menu.page=="display","Display submenu failed");menu.key(VK_RETURN);require(menu.displayMode==ExplorerMenu::Borderless,"Display mode option failed");menu.selection=1;const unsigned chosenResolution=(menu.resolution+1)%ExplorerResolutions.size();menu.key(VK_RIGHT);require(menu.resolution==chosenResolution,"Resolution option failed");   /* (a first launch starts at the monitor's own size) */;menu.selection=9;require(menu.labels()[9].starts_with(L"Camera Sway: "),"Camera Sway is not on Display");menu.sway=false;menu.headBob=false;menu.key(VK_RETURN);require(!menu.sway&&menu.headBob,"Camera sway did not step to bob only");menu.key(VK_RETURN);require(menu.sway&&menu.headBob,"Camera sway did not step to sway and bob");menu.key(VK_RETURN);require(!menu.sway&&!menu.headBob,"Camera sway did not step to off");menu.key(VK_LEFT);require(menu.sway&&menu.headBob,"Camera sway did not step back to sway and bob");menu.selection=10;menu.key(VK_RETURN);require(menu.page=="options"&&menu.selection==0,"Display submenu did not return to Options");menu.selection=1;menu.key(VK_RETURN);require(menu.page=="graphics","Graphics submenu failed");menu.selection=0;menu.key(VK_RETURN);require(menu.renderQuality==1,"Rendering quality option failed");preview(scene.root/"decompilation/reports/options-menu-preview.bmp");ExplorerMenu loaded;loaded.load(scene.root,fixture);require(loaded.sfx==95&&loaded.music==95&&loaded.bindings[4]=='Z'&&loaded.sensitivity==31&&loaded.invert&&loaded.difficulty==2&&loaded.displayMode==ExplorerMenu::Borderless&&loaded.resolution==chosenResolution&&loaded.renderQuality==1&&loaded.sway&&loaded.headBob,"Menu settings did not survive relaunch");
  scene.level=scene.root/"GameData/PS1/CD/SECT11/L122LEV.MAP";scene.load();auto m=scene.mem();m.w(0xa0ab8,69);scene.player.health=69;m.w(0xa0abe,7);scene.checkpointDirectory=fixture/"decompilation/user/saves";bool anywhereRejected=false;try{scene.checkpoint(0,true);}catch(const std::exception&){anywhereRejected=true;}require(anywhereRejected,"Saving during a mission was permitted");scene.mission.complete=true;for(auto kind:scene.mission.kinds)m.w(kind==35?0xa0ae2:0xa0ae6+kind*2,m.w(0xa0bc8+kind*2));scene.checkpoint(0,true);m.w(0xa0abe,1);scene.checkpoint(0,false);m=scene.mem();require(scene.mission.sourceCode=="131"&&scene.mission.index==4&&scene.player.health==69&&m.w(0xa0abe)==7&&scene.mission.briefing,"Checkpoint did not restore mission/inventory");require(menu.slot(0).find(L"131")!=std::wstring::npos,"Load menu did not identify occupied checkpoint");bool rejected=false;std::ofstream(scene.checkpointDirectory/"slot2.sav")<<"bad checkpoint";try{scene.checkpoint(1,false);}catch(const std::exception&){rejected=true;}require(rejected&&scene.mission.sourceCode=="131","Invalid checkpoint was not rejected before mutation");
  menu.show(true);menu.selection=1;menu.key(VK_RETURN);require(menu.page=="play","Play Game did not open from the pause-time main menu");menu.selection=0;menu.key(VK_RETURN);require(menu.page=="new-confirm","New game did not protect running session");menu.key(VK_RETURN);require(menu.page=="play","New game cancel failed");menu.key(VK_ESCAPE);require(menu.page=="main","Back from Play Game did not return to the main menu");menu.selection=unsigned(menu.labels().size()-1);menu.key(VK_RETURN);menu.selection=1;require(menu.key(VK_RETURN)==ExplorerMenu::Quit,"Exit confirmation failed");
  menu.show(true);menu.pauseGame();menu.owned[0]=true;menu.ammunition[0]=7;menu.reserves[0]=2;menu.equipped=0;menu.missionNote=scene.mission.title+L"\n\n"+scene.mission.text+L"\n"+scene.mission.progress();require(menu.labels()==std::vector<std::wstring>({L"9mm Pistol",L"Shotgun",L"Flamethrower",L"Pulse Rifle",L"Smart Gun",L"Batteries",L"Mission",L"Restart Mission",L"Load Game",L"Options",L"Exit to main menu",L"Exit Game"}),"Original pause inventory/save restrictions incorrect");auto before=scene.player.position;auto ticks=scene.steps;scene.tick(1,1);require(scene.steps==ticks&&scene.player.position==before,"Pause menu did not stop simulation");preview(scene.root/"decompilation/reports/original-pause-preview.bmp");menu.selection=6;menu.key(VK_RETURN);require(menu.page=="mission","Pause mission entry failed");menu.key(VK_ESCAPE);require(menu.page=="pause","Pause mission back failed");require(menu.key(VK_ESCAPE)==ExplorerMenu::Resume&&!menu.open,"Escape did not resume gameplay");
@@ -4206,7 +4650,15 @@ void controllerRemapSelfTest(){
  menu.page="controller";menu.selection=9;menu.key(VK_RETURN);require(menu.controllerBindings==ExplorerController::DefaultBindings&&menu.controllerVibration==70&&menu.controllerSensitivity==3&&menu.controllerSensitivityY==3,"Controller defaults failed to restore");scene.menu=menu;scene.menu.open=true;preview(scene.root/"decompilation/reports/controller-rumble-options.bmp");scene.menu.page="controller-bindings";scene.menu.selection=0;preview(scene.root/"decompilation/reports/controller-remap-options.bmp");std::ofstream(scene.root/"decompilation/reports/controller_remap_rumble_checks.json")<<"{\"status\":\"passed\",\"remap_swap_and_persistence\":true,\"independent_sensitivities\":true,\"trigger_remap\":true,\"rumble_motors\":true,\"focus_stop\":true,\"disconnect_stop\":true}";
 }
 void controllerSettingsSelfTest(){
- auto require=[](bool value,const char* why){if(!value)throw std::runtime_error(why);};auto settings=scene.root/"decompilation/reports/controller_settings_fixture";ExplorerMenu menu;menu.load(scene.root,settings);menu.page="display";menu.selection=4;menu.frameLimit=30;for(unsigned expected:{60u,120u,144u,175u,0u,30u}){menu.key(VK_RIGHT);require(menu.frameLimit==expected,"Frame-rate chooser order failed");}menu.frameLimit=175;menu.controllerEnabled=true;menu.controllerSensitivity=7;menu.controllerDeadzone=22;menu.controllerInvert=true;menu.vsync=false;menu.persist();ExplorerMenu restored;restored.load(scene.root,settings);require(restored.frameLimit==175&&restored.controllerSensitivity==7&&restored.controllerDeadzone==22&&restored.controllerInvert&&!restored.vsync,"Controller/FPS settings failed to persist");
+ auto require=[](bool value,const char* why){if(!value)throw std::runtime_error(why);};{   /* first ever launch: a resolution that fits the main monitor (its own size if on the list); a saved choice is kept */
+   const auto fresh=scene.root/"decompilation/reports/first_launch_fixture";std::filesystem::remove_all(fresh);std::filesystem::create_directories(fresh);
+   ExplorerMenu first;first.load(scene.root,fresh);const auto screens=explorerMonitors();const auto main=std::find_if(screens.begin(),screens.end(),[](const ExplorerMonitor& m){return m.primary;});
+   if(main!=screens.end()){const long w=main->area.right-main->area.left,h=main->area.bottom-main->area.top;const auto& r=ExplorerResolutions[first.resolution];
+    require(r.width<=w&&r.height<=h,"First launch picked a resolution bigger than the monitor");
+    for(const auto& e:ExplorerResolutions)if(e.width==w&&e.height==h)require(r.width==w&&r.height==h,"First launch did not pick the monitor's own resolution");}
+   std::filesystem::create_directories(fresh/"decompilation/user");std::ofstream(fresh/"decompilation/user/settings.cfg")<<"resolution 8\n";
+   ExplorerMenu again;again.load(scene.root,fresh);require(again.resolution==8,"A saved resolution was replaced on a later launch");std::filesystem::remove_all(fresh);}
+ auto settings=scene.root/"decompilation/reports/controller_settings_fixture";ExplorerMenu menu;menu.load(scene.root,settings);menu.page="display";menu.selection=4;menu.frameLimit=30;for(unsigned expected:{60u,120u,144u,165u,175u,240u,360u,0u,30u}){menu.key(VK_RIGHT);require(menu.frameLimit==expected,"Frame-rate chooser order failed");}menu.frameLimit=175;menu.controllerEnabled=true;menu.controllerSensitivity=7;menu.controllerDeadzone=22;menu.controllerInvert=true;menu.vsync=false;menu.persist();ExplorerMenu restored;restored.load(scene.root,settings);require(restored.frameLimit==175&&restored.controllerSensitivity==7&&restored.controllerDeadzone==22&&restored.controllerInvert&&!restored.vsync,"Controller/FPS settings failed to persist");
  unsigned virtualPads=0;for(auto type:{SDL_GAMEPAD_TYPE_XBOXONE,SDL_GAMEPAD_TYPE_PS4,SDL_GAMEPAD_TYPE_PS5}){ExplorerController controller;require(controller.initialize(),"SDL gamepad initialization failed");SDL_VirtualJoystickDesc desc{};SDL_INIT_INTERFACE(&desc);desc.type=SDL_JOYSTICK_TYPE_GAMEPAD;desc.naxes=SDL_GAMEPAD_AXIS_COUNT;desc.nbuttons=SDL_GAMEPAD_BUTTON_COUNT;desc.axis_mask=(1u<<SDL_GAMEPAD_AXIS_COUNT)-1;desc.button_mask=(1u<<SDL_GAMEPAD_BUTTON_COUNT)-1;desc.name=type==SDL_GAMEPAD_TYPE_PS4?"Test DualShock 4":type==SDL_GAMEPAD_TYPE_PS5?"Test DualSense":"Test Xbox One/Series";auto id=SDL_AttachVirtualJoystick(&desc);require(id,"Virtual gamepad attach failed");auto mapping=SDL_GetGamepadMappingForID(id);require(mapping,"Virtual mapping unavailable");std::string typedMapping(mapping);SDL_free(mapping);auto typeAt=typedMapping.find("type:");if(typeAt!=std::string::npos){auto end=typedMapping.find(',',typeAt);typedMapping.erase(typeAt,end==std::string::npos?std::string::npos:end-typeAt+1);}typedMapping+="type:"+std::string(SDL_GetGamepadStringForType(type))+",";require(SDL_SetGamepadMapping(id,typedMapping.c_str()),"Virtual controller family mapping failed");auto joystick=SDL_OpenJoystick(id);require(joystick,"Virtual joystick open failed");controller.select(id);SDL_SetJoystickVirtualAxis(joystick,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,-32768);SDL_SetJoystickVirtualAxis(joystick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,-32768);SDL_UpdateJoysticks();auto neutral=controller.poll();require(neutral.playstation==(type==SDL_GAMEPAD_TYPE_PS4||type==SDL_GAMEPAD_TYPE_PS5),"Controller prompt family detection failed");require(neutral.connected&&neutral.buttons==0&&neutral.moveX==0&&neutral.lookY==0,"Neutral controller drifts or fires");SDL_SetJoystickVirtualAxis(joystick,SDL_GAMEPAD_AXIS_LEFT_TRIGGER,32767);SDL_SetJoystickVirtualAxis(joystick,SDL_GAMEPAD_AXIS_RIGHT_TRIGGER,32767);SDL_SetJoystickVirtualAxis(joystick,SDL_GAMEPAD_AXIS_LEFTX,16384);SDL_SetJoystickVirtualAxis(joystick,SDL_GAMEPAD_AXIS_RIGHTX,32767);SDL_SetJoystickVirtualButton(joystick,SDL_GAMEPAD_BUTTON_WEST,true);SDL_SetJoystickVirtualButton(joystick,SDL_GAMEPAD_BUTTON_LEFT_STICK,true);SDL_UpdateJoysticks();auto active=controller.poll();require((active.pressed&ExplorerController::Grenade)&&(active.buttons&ExplorerController::Fire)&&(active.pressed&ExplorerController::Use)&&(active.buttons&ExplorerController::Sprint),"Modern FPS trigger/use/sprint mapping failed");require(active.moveX>0&&active.moveX<1&&active.lookX>.99f,"Analog movement/look values lost");auto heldPad=controller.poll();require(!(heldPad.pressed&ExplorerController::Grenade),"Held grenade trigger repeats");auto unfocused=controller.poll(.18f,false);require(!unfocused.buttons&&!unfocused.moveX&&!unfocused.lookX,"Controller leaked input while unfocused");SDL_CloseJoystick(joystick);SDL_DetachVirtualJoystick(id);require(!controller.poll().connected,"Disconnected controller remains active");++virtualPads;}
  require(ExplorerController::stick(1500,-1500,.18f)==std::array<float,2>{0,0},"Stick deadzone failed");auto diagonal=ExplorerController::stick(32767,32767,.18f);require(std::abs(std::hypot(diagonal[0],diagonal[1])-1)<.001,"Diagonal stick exceeds normal speed");
  scene.load();scene.menu.load(scene.root,settings);scene.menu.hasGame=true;scene.menu.open=false;auto m=scene.mem();m.b(0xa0ab4,m.b(0xa0ab4)&127);scene.menu.mapAlways=false;scene.syncPauseMap();{unsigned misty=0;for(auto c:scene.menu.mapCells)misty+=c==5;require(scene.menu.mapAutoMapper&&misty*2>scene.menu.mapCells.size(),"Without the Auto Mapper the map is not mostly under mist");}awardPickup(m,16,1,1);scene.syncPauseMap();require(scene.menu.mapAutoMapper&&std::count(scene.menu.mapCells.begin(),scene.menu.mapCells.end(),5)==0,"Collected Auto Mapper did not clear the mist");require(scene.showAutoMap()&&scene.menu.page=="map","Collected Auto Mapper did not open its map page");scene.menu.page="map";preview(scene.root/"decompilation/reports/owned-automap-preview.bmp");scene.menu=restored;scene.menu.open=true;scene.menu.page="display";preview(scene.root/"decompilation/reports/fps-options-preview.bmp");scene.menu.page="controller";preview(scene.root/"decompilation/reports/controller-options-preview.bmp");scene.load();scene.syncPauseMap();require(std::count(scene.menu.mapCells.begin(),scene.menu.mapCells.end(),5)*2>long(scene.menu.mapCells.size()),"Auto Mapper carried into a new level");std::ofstream(scene.root/"decompilation/reports/controller_fps_map_checks.json")<<"{\"status\":\"passed\",\"virtual_controller_families\":"<<virtualPads<<",\"fps_presets\":6,\"trigger_edges\":true,\"focus_and_disconnect\":true,\"map_requires_current_level_pickup\":true}";
@@ -4393,6 +4845,7 @@ void nightmareSelfTest(){   // Start > Nightmare: Xenomania, no HUD but the gun,
   menu.hudOpacity=100;scene.nightmare=false;}
 }
 void randomiserSelfTest(){   // Start > difficulty > Randomised: enemies and pickups shuffled from the campaign's seed
+ scene.menu.randomShuffle=15;scene.menu.randomSeedChoice=0;scene.randomShuffle=15;   /* everything shuffled, a fresh seed each game, whatever the Randomiser page was left on */
  auto require=[](bool ok,const std::string& why){if(!ok)throw std::runtime_error(why);};std::ofstream log(scene.root/"decompilation/reports/randomiser.txt");
  struct Layout{std::vector<unsigned> enemies,pickups;std::vector<bool> open;std::vector<unsigned> kinds;unsigned percent=0;};
  auto layout=[&](const std::string& code,bool on,std::uint32_t seed){scene.randomised=on;scene.randomSeed=seed;scene.isolationStage=0;
@@ -4533,6 +4986,445 @@ void spritePitchSelfTest(){
 // written), the briefing, a few seconds of play with player 2 following player 1, both views drawn by the software renderer
 // and DirectX 11 (reports/split-screen-software.bmp, split-screen-dx11.bmp), leaving, Continue from the save, a Classic
 // Survival run, and leaving again. The player's own split-screen save is kept aside and put back.
+void splitVersusSelfTest(){
+    auto require=[](bool ok,const std::string& why){if(!ok)throw std::runtime_error(why);};std::ofstream log(scene.root/"decompilation/reports/split-versus.txt");
+    struct Restore{~Restore(){g_split.followTest=false;g_split.stop();}}restore;
+    if(versusArenaPath(scene.root,0).empty()){log<<"skipped: no PS1 data"<<std::endl;return;}
+    scene.menu.show(false);g_split.followTest=true;
+    {   /* names and the Service Record, in a file of the test's own (never the player's) */
+     const auto file=scene.root/"decompilation/reports/service-test.txt";std::error_code e;fs::remove(file,e);
+     scene.menu.servicePath=file;scene.menu.serviceSaves=true;scene.menu.service.clear();scene.menu.playerNames={L"",L""};
+     for(const wchar_t* bad:{L"n199a",L"N1GG3R",L"n.i.g.g.a",L"niiiiiggaaa",L"xX_nigga_Xx",L"r3ggin",L"Coon",L"Sp1c",L"kike",L"Mr 1488",L"KKK Boss",L"heil hitler",L"w h i t e p o w e r",L"N!gg@",L"nibba",L"Chink"})
+      require(!explorer_service::nameAllowed(bad),"The name filter let through a slur");
+     for(const wchar_t* fine:{L"Ripley",L"Fuck You",L"Shithead",L"Raccoon",L"Spicy",L"Nigeria",L"Hicks",L"Bishop 2",L"Cocoon",L"Japan",L"Montenegro",L"Dwayne",L"Bastard_99"})
+      require(explorer_service::nameAllowed(fine),"The name filter blocked an ordinary name");
+     scene.menu.askName();require(scene.menu.page=="name-entry"&&scene.menu.nameFirst,"First start did not ask for a name");
+     scene.menu.key(VK_ESCAPE);require(scene.menu.page=="name-entry","The first-start name could be skipped");
+     for(wchar_t c:std::wstring(L"n199a"))scene.menu.inputCharacter(c);scene.menu.key(VK_RETURN);require(scene.menu.page=="name-entry"&&scene.menu.playerNames[0].empty()&&!scene.menu.message.empty(),"A blocked name was accepted");
+     for(unsigned i=0;i<5;++i)scene.menu.key(VK_BACK);
+     scene.menu.nameKey=17;scene.menu.key(VK_RETURN);scene.menu.nameKey=8;scene.menu.key(VK_RETURN);scene.menu.nameKey=15;scene.menu.key(VK_RETURN);   /* on-screen keys: R, i, p */
+     require(scene.menu.nameText==L"Rip","The on-screen keyboard typed "+explorer_service::utf8(scene.menu.nameText));
+     for(wchar_t c:std::wstring(L"ley"))scene.menu.inputCharacter(c);scene.menu.key(VK_RETURN);
+     require(scene.menu.page=="main"&&scene.menu.playerNames[0]==L"Ripley"&&fs::exists(file),"The first name was not taken and saved");}
+    auto pick=[&](const std::wstring& label){const auto rows=scene.menu.labels();const auto at=std::find(rows.begin(),rows.end(),label);require(at!=rows.end(),"Missing menu entry "+std::string(label.begin(),label.end())+" on page "+scene.menu.page);
+        scene.menu.selection=unsigned(at-rows.begin());const auto command=scene.menu.key(VK_RETURN);if(command!=ExplorerMenu::None)coop.command(command);};
+    pick(L"Play Game");pick(L"Multiplayer");pick(L"Split-screen");pick(L"Deathmatch");
+    scene.menu.versusMap=9;scene.menu.versusLimit=3;
+    require(scene.menu.page=="split-versus"&&scene.menu.labels()==std::vector<std::wstring>{L"Player 2: Guest",L"Map: Mixed Arena 2",L"Kill limit: 25",L"Start",L"Back"},"Deathmatch page entries incorrect");
+    scene.menu.selection=1;scene.menu.key(VK_RIGHT);scene.menu.selection=2;scene.menu.key(VK_RIGHT);
+    require(scene.menu.versusMap==0&&scene.menu.versusLimit==0,"Deathmatch map or kill limit does not wrap");
+    scene.menu.selection=0;scene.menu.key(VK_RIGHT);require(scene.menu.playerNames[1].empty(),"Player 2 left Guest with no other names saved");
+    pick(L"Start");
+    require(g_split.active()&&scene.coopVersus&&g_split.testRunning()&&coop.phase==trilogy::coop::Phase::Playing&&!scene.menu.open,"Deathmatch did not start");
+    scene.tick(0,0);require(scene.menu.pvpLocked&&scene.menu.sway&&scene.menu.headBob&&scene.menu.minimap&&scene.minimapBottom()>0,"Split-screen Deathmatch did not lock its settings");
+    auto m=scene.mem();require(scene.enemies->active().empty()&&!m.w(0xa0c1a),"The map's network bodies were not cleared");
+    {   /* Entrance built from the PS1 level with the DOS network map's edits (2026-12-18): its spawns, pickups and doors for anyone, no campaign items, no enemies later */
+     require(scene.level.parent_path().parent_path().filename()=="CD"&&scene.level.parent_path().parent_path().parent_path().filename()=="PS1"&&scene.level.filename()=="L111LEV.MAP","Deathmatch did not load the PlayStation Entrance");
+     require(g_split.testSpawnPoints()>=8,"The arena has too few spawn points");
+     for(auto& d:scene.doors.entries)require(d.scripted,"An arena door still waits on the campaign's switches");
+     for(auto q:scene.pickups.active())require(m.b(q+0x20)!=7&&m.b(q+0x20)!=15,"A battery or ID tag was left in the arena");
+     const auto& usable=g_split.testUsable();for(unsigned id=0;id<2;++id){const auto c=scene.grid.index(unsigned(scene.coopMarines[id].position[0]+scene.player.originX),unsigned(scene.coopMarines[id].position[2]+scene.player.originZ));require(c<usable.size()&&usable[c],"A player spawned off the arena's walkable floor");}
+     for(unsigned i=0;i<120;++i)scene.tick(1,0);require(scene.enemies->active().empty(),"Enemies appeared in the arena");
+     log<<"arena spawn points "<<g_split.testSpawnPoints()<<", doors "<<scene.doors.entries.size()<<std::endl;}
+    {unsigned clear0=0,clear1=0;for(int y=0;y<256;++y)for(int x=0;x<256;++x){clear0+=!(scene.textures.pixel(0,x,y)>>24);clear1+=!(scene.textures.pixel(256,x,y)>>24);}   /* the PS1 textures of 1.1.1 (DOS map 1's set): page 0 solid, page 1 its see-through parts */
+     log<<"see-through texels: page 0 "<<clear0<<", page 1 "<<clear1<<std::endl;require(clear0==0&&clear1>1000&&clear1<3000,"The map's texture page 1 has the wrong see-through texels");}
+    auto& a=scene.coopMarines[0];auto& b=scene.coopMarines[1];
+    auto gap=[&]{return std::hypot(double(a.position[0]-b.position[0]),double(a.position[2]-b.position[2]));};
+    log<<"start "<<a.position[0]<<","<<a.position[1]<<","<<a.position[2]<<" / "<<b.position[0]<<","<<b.position[1]<<","<<b.position[2]<<" gap "<<gap()<<std::endl;
+    require(gap()>=4096,"The players start too close together");
+    // A straight run of open floor: player 1 at one end facing along it, player 2 three cells on.
+    const unsigned width=m.w(0xa0c30),height=m.w(0xa0c32),grid=m.d(0xa0c40);unsigned cell=0;bool found=false;
+    for(unsigned z=2;z+2<height&&!found;++z)for(unsigned x=2;x+6<width&&!found;++x){bool ok=true;const unsigned floor=m.b(grid+(z*width+x)*16+11);
+        for(unsigned k=0;k<5&&ok;++k){const unsigned c=grid+(z*width+x+k)*16;ok=m.b(c+10)<20&&m.b(c+11)==floor&&m.b(c+13)>=floor+40;}
+        if(ok){cell=z*width+x;found=true;}}
+    require(found,"No open run on the map for the shooting check");
+    auto at=[&](unsigned c){const unsigned x=(c%width)*512+256,z=(c/width)*512+256;return Vec3s{short(int(x)-scene.player.originX),short(floorHeight(scene.grid,x,z)),short(int(z)-scene.player.originZ)};};
+    g_split.testPlace(at(cell),0);g_split.testPlace(at(cell+3),1);
+    for(unsigned id=0;id<2;++id){g_split.testActivate(id);m.w(0xa0ae4,0);g_split.testCapture();}g_split.testActivate(0);
+    trilogy::coop::PlayerInput fire{};fire.yaw=3072;fire.weapon=0;fire.buttons=trilogy::coop::Fire;trilogy::coop::PlayerInput idle{};idle.yaw=1024;
+    unsigned firstHit=0,ticks=0;bool logged=false;unsigned lastHealth=b.health;
+    for(;ticks<600&&g_split.versusKills()[0]==0;++ticks){coop.testGuestInput(idle);coop.testStep(fire);
+        if(b.health!=lastHealth){log<<"health at tick "<<ticks<<": "<<b.health<<std::endl;lastHealth=b.health;}
+        if(ticks<12){log<<"tick "<<ticks<<" p1 "<<a.position[0]<<","<<a.position[1]<<","<<a.position[2]<<" p2 "<<b.position[0]<<","<<b.position[1]<<","<<b.position[2]<<" h "<<b.health;for(auto p:g_split.testRounds()){const unsigned pos=m.d(p);log<<" | k"<<unsigned(m.b(p+0x1e))<<" "<<m.s(pos)<<","<<m.s(pos+2)<<","<<m.s(pos+4);}log<<std::endl;}(void)logged;
+        if(!firstHit&&b.health<100){firstHit=ticks+1;unsigned blood=0;for(auto q:g_split.testRounds())blood+=m.b(q+0x1e)==8;log<<"blood bits after the first hit "<<blood<<std::endl;require(blood>0,"A hit on a player shows no blood");}}
+    require(g_split.versusSplashes()>=4,"Hits on a player did not each show blood");
+    log<<"first hit tick "<<firstHit<<", kill after "<<ticks<<" ticks, player 2 health "<<b.health<<std::endl;
+    require(firstHit,"Player 1's pistol never hurt player 2");
+    require(g_split.versusKills()[0]==1&&!b.health,"Player 2 was not killed, or the kill not credited");
+    require(scene.versusText&&scene.versusText(0).find(L"You killed Player 2")!=std::wstring::npos&&scene.versusText(0).find(L"YOU 1 - 0")!=std::wstring::npos,"No kill feed for player 1");require(scene.versusText(1).find(L"Killed by Ripley")!=std::wstring::npos&&scene.versusText(0).find(L"First strike")!=std::wstring::npos,"No kill feed (with the player's name and medal) for player 2");
+    log<<"death cry slot "<<g_split.versusCrySlot()<<std::endl;require(g_split.versusCrySlot()&&scene.audio->hasSample(g_split.versusCrySlot()),"No death cry for the fallen player");
+    require(scene.versusDown&&scene.versusDown(1)>0&&!scene.versusDown(0),"The fallen player is not shown down");
+    {   /* online characters (Deathmatch lobby): each body walks in five facings and falls, drawn from its own sprites */
+     auto m=scene.mem();const unsigned e=0x31e200;const unsigned char kinds[]={14,12,11};
+     for(unsigned look=0;look<3;++look){scene.coopLooks[1]=(unsigned char)look;for(unsigned i=0;i<208;++i)m.b(e+i,0);scene.dressMarine(m,e,1);
+      require(m.b(e+0x74)==kinds[look],"A character is not dressed as its kind");
+      for(int a:{0,1,2,3,4,int(scene.fallAnimation(1))}){startEntityAnimation(m,e,short(a));for(unsigned t=0;t<12;++t)advanceAnimation(m,e+128);
+       require(scene.enemies->sprite(e).width>0,"A character has no frame for animation "+std::to_string(a));}
+      log<<"character "<<look<<" kind "<<unsigned(m.b(e+0x74))<<" ok"<<std::endl;}
+     scene.coopLooks={};};
+    {   /* a fallen player's square is not a wall: player 1 walks through where player 2 lies, and neither keeps a red edge */
+     const auto down=b.position;trilogy::coop::PlayerInput walk=idle;walk.yaw=3072;walk.forward=1000;double closest=1e9;
+     for(unsigned i=0;i<40;++i){coop.testGuestInput(idle);coop.testStep(walk);closest=std::min(closest,std::hypot(double(a.position[0]-down[0]),double(a.position[2]-down[2])));}
+     log<<"walking through the fallen player: closest "<<closest<<std::endl;require(closest<200,"A fallen player still blocks the way");
+     g_split.testActivate(0);const double shooterFlash=scene.damageFlash;g_split.testActivate(1);const double fallenFlash=scene.damageFlash;g_split.testActivate(0);
+     log<<"red edge: shooter "<<shooterFlash<<", fallen "<<fallenFlash<<std::endl;require(shooterFlash<.01&&fallenFlash<.01,"The damage flash did not fade (or showed on the shooter)");
+     g_split.testPlace(at(cell),0);}
+    {trilogy::coop::PlayerInput aim=idle;aim.yaw=3072;for(unsigned i=0;i<40;++i){coop.testGuestInput(idle);coop.testStep(aim);}}
+    {const int w=1100,h=700;auto screen=GetDC(nullptr);auto dc=CreateCompatibleDC(screen);auto bitmap=CreateCompatibleBitmap(screen,w,h);auto old=SelectObject(dc,bitmap);g_split.paint(dc,w,h);SelectObject(dc,old);
+     BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=w;info.bmiHeader.biHeight=-h;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;std::vector<unsigned char> px(size_t(w)*h*4);GetDIBits(dc,bitmap,0,h,px.data(),&info,DIB_RGB_COLORS);DeleteObject(bitmap);DeleteDC(dc);ReleaseDC(nullptr,screen);
+     std::ofstream f(scene.root/"decompilation/reports/split-versus-down.ppm",std::ios::binary);f<<"P6\n"<<w<<" "<<h<<"\n255\n";for(size_t i=0;i<px.size();i+=4){const char c[3]{char(px[i+2]),char(px[i+1]),char(px[i])};f.write(c,3);}}
+    const auto shooter=a.position;
+    for(unsigned i=0;i<100&&!b.health;++i){coop.testGuestInput(idle);coop.testStep(idle);}
+    log<<"respawned at "<<b.position[0]<<","<<b.position[1]<<","<<b.position[2]<<" health "<<b.health<<std::endl;
+    require(b.health==100,"Player 2 did not respawn");
+    require(std::hypot(double(b.position[0]-shooter[0]),double(b.position[2]-shooter[2]))>=4096,"Player 2 respawned too close to player 1");
+    log<<"spawn pool "<<g_split.versusSpawnPool()<<std::endl;require(g_split.versusSpawnPool()==1&&!g_split.versusCanSee(shooter[0],shooter[2],b.position[0],b.position[2]),"Player 2 respawned where player 1 can see them");
+    require(g_split.versusCanSee(at(cell)[0],at(cell)[2],at(cell+3)[0],at(cell+3)[2]),"Line of sight blocked along an open run");
+    {bool onNode=false;const unsigned nodes=m.d(0xa0c50);for(unsigned i=0;i<std::min<unsigned>(m.w(0xa0c18),64);++i)if(at(m.b(nodes+i*8+1)*width+m.b(nodes+i*8))[0]==b.position[0]&&at(m.b(nodes+i*8+1)*width+m.b(nodes+i*8))[2]==b.position[2])onNode=true;require(onNode,"Player 2 did not respawn on a path node");}
+    // A grenade at player 2's feet.
+    g_split.testPlace(at(cell),0);g_split.testPlace(at(cell+3),1);for(unsigned id=0;id<2;++id){g_split.testActivate(id);m.w(0xa0ae4,0);g_split.testCapture();}g_split.testActivate(0);
+    {auto p=b.position;const unsigned before=b.health;g_split.testActivate(0);const unsigned q=acquireProjectile(m);require(q,"No projectile for the blast check");const unsigned pos=m.d(q);m.w(pos,p[0]);m.w(pos+2,p[1]+200);m.w(pos+4,p[2]);
+     m.b(q+0x1e,12);m.b(q+0x1c,1);m.b(q+0x1d,1);m.b(q+0x20,0);for(unsigned i=0;i<3;++i)m.w(m.d(q+4)+i*2,0);m.d(q+12,m.d(0xa0c40)+16*scene.player.currentCell);activateProjectile(m,q);g_split.testOwn(q,0);
+     for(unsigned i=0;i<3;++i){coop.testGuestInput(idle);coop.testStep(idle);}log<<"blast: player 2 health "<<before<<" -> "<<b.health<<std::endl;require(b.health<before,"A player's grenade blast did not hurt the other player");}
+    // The motion tracker: a moving player shows on the other's, a still one doesn't.
+    {g_split.testPlace(at(cell),0);g_split.testPlace(at(cell+3),1);trilogy::coop::PlayerInput walk=idle;walk.forward=1000;coop.testGuestInput(walk);coop.testStep(idle);coop.testGuestInput(walk);coop.testStep(idle);
+     {const int w=1100,h=700;auto screen=GetDC(nullptr);auto dc=CreateCompatibleDC(screen);auto bitmap=CreateCompatibleBitmap(screen,w,h);auto old=SelectObject(dc,bitmap);g_split.paint(dc,w,h);SelectObject(dc,old);
+      BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=w;info.bmiHeader.biHeight=-h;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;std::vector<unsigned char> px(size_t(w)*h*4);GetDIBits(dc,bitmap,0,h,px.data(),&info,DIB_RGB_COLORS);DeleteObject(bitmap);DeleteDC(dc);ReleaseDC(nullptr,screen);
+      std::ofstream f(scene.root/"decompilation/reports/split-versus.ppm",std::ios::binary);f<<"P6\n"<<w<<" "<<h<<"\n255\n";for(size_t i=0;i<px.size();i+=4){const char c[3]{char(px[i+2]),char(px[i+1]),char(px[i])};f.write(c,3);}}
+     std::vector<std::array<double,2>> seen;require(bool(scene.versusContacts),"No tracker hook");scene.versusContacts(0,a.position,3072,seen);require(seen.size()==1&&ExplorerHud::onTracker(seen[0]),"A moving player is not on the other's tracker");
+     for(unsigned i=0;i<20;++i){coop.testGuestInput(idle);coop.testStep(idle);}seen.clear();scene.versusContacts(0,a.position,3072,seen);require(seen.size()==1,"A player who stopped a moment ago left the tracker at once");
+     for(unsigned i=0;i<12;++i){coop.testGuestInput(idle);coop.testStep(idle);}seen.clear();scene.versusContacts(0,a.position,3072,seen);require(seen.empty(),"A still player shows on the tracker");
+     {trilogy::coop::PlayerInput walk=idle;walk.forward=1000;for(unsigned i=0;i<6;++i){coop.testGuestInput(idle);coop.testStep(walk);}}seen.clear();scene.versusContacts(1,b.position,1024,seen);require(seen.size()==1,"Player 1 moving is not on player 2's tracker");
+     for(unsigned i=0;i<32;++i){coop.testGuestInput(idle);coop.testStep(idle);}seen.clear();scene.versusContacts(0,a.position,3072,seen);require(seen.empty(),"Player 2 still shows after standing still");
+     {trilogy::coop::PlayerInput shoot=idle;shoot.buttons=trilogy::coop::Fire;shoot.yaw=1024;for(unsigned i=0;i<3;++i){coop.testGuestInput(shoot);coop.testStep(idle);}}seen.clear();scene.versusContacts(0,a.position,3072,seen);log<<"tracker: player 2 firing still -> "<<seen.size()<<" contact(s) on player 1's tracker"<<std::endl;require(seen.size()==1,"A player firing is not on the other's tracker");}
+    require(scene.audio->hasSample(0x2a)&&scene.audio->hasSample(0x2b),"The DOS map has no door sounds");
+    // Pickups: taken from both players, then back where they were.
+    {g_split.testActivate(0);const auto list=scene.pickups.active();const auto weapon=std::find_if(list.begin(),list.end(),[&](unsigned q){const unsigned k=m.b(q+0x20);return k>=1&&k<=4;});require(weapon!=list.end(),"No weapon pickup on the map");const unsigned p=*weapon,kind=m.b(p+0x20),index=(m.d(p+0x1c)-m.d(0xa0c40))/16;
+     const size_t count0=list.size(),queued=g_split.versusReturning();g_split.testActivate(1);const size_t count1=scene.pickups.active().size();g_split.testActivate(0);
+     {auto spot=at(index);spot[0]=short(m.s(p));spot[2]=short(m.s(p+4));g_split.testPlace(spot,0);}for(unsigned i=0;i<4&&g_split.versusReturning()==queued;++i){coop.testGuestInput(idle);coop.testStep(idle);}
+     g_split.testActivate(1);const size_t after1=scene.pickups.active().size();g_split.testActivate(0);
+     log<<"pickup kind "<<kind<<" taken: "<<count0<<" -> "<<scene.pickups.active().size()<<" / "<<count1<<" -> "<<after1<<", "<<queued<<" already coming back"<<std::endl;
+     require(g_split.versusReturning()==queued+1&&scene.pickups.active().size()==count0-1&&after1==count1-1,"A taken pickup was not removed for both players, or not queued to come back");
+     g_split.testPlace(at(cell),0);g_split.versusReturnSoon();coop.testGuestInput(idle);coop.testStep(idle);
+     bool back=false;for(auto q:scene.pickups.active())back|=m.b(q+0x20)==kind&&(m.d(q+0x1c)-m.d(0xa0c40))/16==index;
+     g_split.testActivate(1);const size_t again1=scene.pickups.active().size();bool back1=false;for(auto q:scene.pickups.active())back1|=m.b(q+0x20)==kind&&(m.d(q+0x1c)-m.d(0xa0c40))/16==index;g_split.testActivate(0);
+     log<<"returned: "<<scene.pickups.active().size()<<" / "<<again1<<std::endl;
+     require(back&&back1&&scene.pickups.active().size()==count0+queued&&again1==count1+queued&&!g_split.versusReturning(),"The pickup did not come back for both players");}
+    // Fire rates (a log for balancing): rounds each gun puts out in 3 seconds held.
+    {g_split.testPlace(at(cell),0);g_split.testPlace(at(cell+3)[0]>0?at(cell+3):at(cell+3),1);g_split.testActivate(1);auto spot=at(cell);spot[2]=short(spot[2]+6000);g_split.testCapture();g_split.testActivate(0);
+     m.b(0xa0ab4,m.b(0xa0ab4)|4|8|16|64|32);m.w(0xa0abe,15);m.w(0xa0ac0,9);m.w(0xa0ac2,100);m.w(0xa0ac4,100);m.w(0xa0ac6,9);m.w(0xa0acc,100);m.w(0xa0ace,9);m.w(0xa0aca,500);scene.hud.syncAmmo();g_split.testCapture();
+     for(unsigned w=0;w<5;++w){trilogy::coop::PlayerInput gun{};gun.yaw=1024;gun.weapon=w;gun.buttons=trilogy::coop::Fire;std::set<unsigned> seen;unsigned rounds=0;
+      for(unsigned t=0;t<30;++t){gun.buttons=0;coop.testGuestInput(idle);coop.testStep(gun);}gun.buttons=trilogy::coop::Fire;
+      for(unsigned t=0;t<90;++t){coop.testGuestInput(idle);coop.testStep(gun);for(auto q:g_split.testRounds())if(m.b(q+0x1e)<=4&&m.b(q+0x1c)==m.b(q+0x1d)&&seen.insert(q*1000+t).second){bool fresh=true;for(auto old:seen)if(old/1000==q&&old%1000+1==t)fresh=false;rounds+=fresh;}}
+      log<<"weapon "<<w<<": "<<rounds<<" rounds in 3 s"<<std::endl;}}
+    // The kill limit.
+    g_split.versusKillLimit(1);coop.testGuestInput(idle);coop.testStep(idle);
+    require(g_split.versusOver()&&scene.menu.open&&scene.menu.page=="coop-results"&&scene.menu.coopScoreText.find(L"Ripley WINS")!=std::wstring::npos,"The kill limit did not end the match");
+    log<<explorer_service::utf8(scene.menu.coopScoreText)<<std::endl;
+    {const auto medals=g_split.versusMedals();require(medals[0][4]==1,"No first-strike medal");unsigned count=0;for(auto m:medals[0])count+=m;
+     const unsigned kills=g_split.versusKills()[0],exp=explorer_service::matchExp(kills,count,true);
+     require(scene.menu.coopScoreText.find(L"1st  Ripley / ")!=std::wstring::npos&&scene.menu.coopScoreText.find(L"2nd  Player 2 / Guest")!=std::wstring::npos&&scene.menu.coopScoreText.find(L"Ripley  +"+std::to_wstring(exp)+L" EXP")!=std::wstring::npos,"The leaderboard is wrong");
+     ExplorerMenu again;again.servicePath=scene.menu.servicePath;again.loadService();auto* r=explorer_service::find(again.service,L"Ripley");
+     require(r&&r->exp==exp&&r->matches==1&&r->wins==1&&r->kills==kills&&again.serviceRejected==0&&again.playerNames[0]==L"Ripley","The Service Record was not saved, or failed its own check");
+     log<<"service record: Ripley "<<r->exp<<" EXP, "<<explorer_service::utf8(explorer_service::rankName(r->exp))<<", "<<r->kills<<" kills"<<std::endl;
+     std::string text;{std::ifstream f(scene.menu.servicePath,std::ios::binary);text.assign(std::istreambuf_iterator<char>(f),{});}
+     const auto at=text.find("record\tRipley\t");require(at!=std::string::npos,"No record line");const auto field=at+std::string("record\tRipley\t").size();text.replace(field,text.find('\t',field)-field,"99999");
+     {std::ofstream f(scene.menu.servicePath,std::ios::binary|std::ios::trunc);f<<text;}
+     ExplorerMenu edited;edited.servicePath=scene.menu.servicePath;edited.loadService();r=explorer_service::find(edited.service,L"Ripley");
+     require(r&&r->exp==0&&r->matches==0&&edited.serviceRejected==1,"A hand-edited rank was believed");log<<"edited record reset: yes"<<std::endl;
+     require(scene.menu.leaderboardSummary().find(L"1. Ripley")!=std::wstring::npos,"Leaderboard missing the player");}
+    {   /* pictures of the new pages (reports/service-*.ppm) */
+     auto shot=[&](const std::string& name){const int w=960,h=600;BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=w;info.bmiHeader.biHeight=-h;info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;
+      void* bits=nullptr;auto dc=CreateCompatibleDC(nullptr);auto bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&bits,nullptr,0);auto old=SelectObject(dc,bitmap);scene.menu.draw(dc,w,h);GdiFlush();
+      const auto* px=static_cast<const unsigned char*>(bits);std::ofstream f(scene.root/("decompilation/reports/service-"+name+".ppm"),std::ios::binary);f<<"P6\n"<<w<<" "<<h<<"\n255\n";for(size_t i=0;i<size_t(w)*h*4;i+=4){const char c[3]{char(px[i+2]),char(px[i+1]),char(px[i])};f.write(c,3);}
+      SelectObject(dc,old);DeleteObject(bitmap);DeleteDC(dc);};
+     const auto page=scene.menu.page;const auto selection=scene.menu.selection;const auto file=scene.menu.servicePath;const auto results=scene.menu.coopScoreText;
+     scene.menu.serviceSaves=false;scene.menu.load(scene.root);scene.menu.servicePath=file;scene.menu.serviceSaves=true;scene.menu.coopScoreText=results;scene.menu.page="coop-results";
+     shot("results");scene.menu.loadService();scene.menu.page="service-record";scene.menu.selection=0;shot("record");scene.menu.page="leaderboard";shot("leaderboard");
+     scene.menu.nameTarget=0;scene.menu.nameFirst=true;scene.menu.nameText=L"Ripl";scene.menu.nameKey=4;scene.menu.page="name-entry";shot("name");scene.menu.nameFirst=false;
+     scene.menu.page=page;scene.menu.selection=selection;}
+    pick(L"Return to main menu");require(!g_split.active()&&!scene.coopVersus,"Leaving the results did not end the match");
+    log<<"passed"<<std::endl;
+}
+void onlineConnectedSelfTest(){
+    // Online Deathmatch over real encrypted connections: this game hosts (Mode: Deathmatch takes up to 7 guests), two guest
+    // games join on the one invitation, the lobby shows all three, everyone readies, the match starts and each guest sees
+    // it from their own place. One guest leaves mid-match; a late joiner is turned away.
+    auto require=[](bool ok,const std::string& why){if(!ok)throw std::runtime_error(why);};std::ofstream log(scene.root/"decompilation/reports/online-connected.txt");
+    struct Restore{~Restore(){g_split.stop();coop.leave();}}restore;
+    if(versusArenaPath(scene.root,0).empty()){log<<"skipped: no PS1 data"<<std::endl;return;}
+    const auto hostFile=scene.root/"decompilation/reports/service-host-test.txt";std::error_code e;fs::remove(hostFile,e);
+    scene.menu.servicePath=hostFile;scene.menu.serviceSaves=false;scene.menu.playerNames={L"Ripley",L""};
+    scene.menu.coopMode=3;scene.menu.versusMap=0;scene.menu.versusLimit=0;scene.menu.coopPort=L"27019";
+    coop.command(ExplorerMenu::CoopHost);
+    auto until=GetTickCount64()+15000;while(coop.connection.invitation().size()!=88&&coop.active()&&GetTickCount64()<until){coop.poll();Sleep(1);}
+    require(coop.connection.invitation().size()==88&&coop.connection.multiHost(),"The Deathmatch host did not open: "+coop.connection.status());
+    const auto invite=coop.connection.invitation();
+    const std::array<std::wstring,3> names{L"",L"Hicks",L"Bishop"};
+    std::array<std::unique_ptr<Scene>,3> gs;std::array<std::unique_ptr<ExplorerCoopRuntime>,3> gr;std::array<std::unique_ptr<VersusReplica>,3> rp;
+    for(unsigned i=1;i<3;++i){gs[i]=std::make_unique<Scene>();auto& g=*gs[i];g.root=scene.root;g.level=scene.root/"GameData/PS1/CD/SECT11/L111LEV.MAP";g.load();g.menu.playerNames={names[i],L""};g.menu.serviceSaves=false;
+        gr[i]=std::make_unique<ExplorerCoopRuntime>(g);rp[i]=std::make_unique<VersusReplica>(g,*gr[i]);auto* r=rp[i].get();gr[i]->versusDecode=[r](trilogy::coop::Reader& rd){r->read(rd);};
+        g.menu.coopPort=L"27019";g.menu.coopAddress=L"127.0.0.1";g.menu.coopInvitation.assign(invite.begin(),invite.end());gr[i]->command(ExplorerMenu::CoopJoin);}
+    auto pump=[&](double dt,unsigned frames){for(unsigned f=0;f<frames;++f){coop.poll();coop.frame(dt,false,0,0,false,false);for(unsigned i=1;i<3;++i){gr[i]->poll();gr[i]->frame(dt,true,0,0,false,false);}Sleep(10);}};
+    until=GetTickCount64()+20000;while(coop.testGuests()<2&&GetTickCount64()<until)pump(.01,1);
+    require(coop.testGuests()==2,"Both guests did not join: "+coop.connection.status());
+    pump(.02,40);
+    log<<"guest lobby:\n"<<explorer_service::utf8(gs[1]->menu.coopStatus)<<std::endl;
+    require(gs[1]->menu.coopStatus.find(L"Players 3/8")!=std::wstring::npos&&gs[1]->menu.coopStatus.find(L"Bishop / Not ready")!=std::wstring::npos&&gs[2]->menu.coopStatus.find(L"Ripley / Host")!=std::wstring::npos,"A guest's lobby does not list everyone");
+    gs[1]->menu.coopCharacter=1;gs[2]->menu.coopCharacter=2;for(unsigned i=1;i<3;++i)gr[i]->command(ExplorerMenu::CoopCharacter);   /* the lobby's Character row: Soldier and Crew */
+    auto looks=[&](Scene& who){return std::to_string(who.coopLooks[0])+std::to_string(who.coopLooks[1])+std::to_string(who.coopLooks[2]);};
+    until=GetTickCount64()+10000;while(!(looks(scene)=="012"||looks(scene)=="021")&&GetTickCount64()<until)pump(.01,1);
+    pump(.01,30);log<<"characters: host "<<looks(scene)<<" guests "<<looks(*gs[1])<<" "<<looks(*gs[2])<<std::endl;
+    require(looks(scene)=="012"||looks(scene)=="021","The host did not get the guests' characters: "+looks(scene));
+    require(looks(*gs[1])==looks(scene)&&looks(*gs[2])==looks(scene),"A guest does not see everyone's character");
+    {unsigned shown=0;for(const auto& seat:gs[1]->menu.lobbySeats)shown|=1u<<seat.character;require(shown==7,"The lobby list does not show each character");}
+    for(unsigned i=1;i<3;++i)gr[i]->command(ExplorerMenu::CoopReady);
+    until=GetTickCount64()+10000;while(!(coop.testGuestReady(1)&&coop.testGuestReady(2))&&GetTickCount64()<until)pump(.01,1);
+    require(coop.testGuestReady(1)&&coop.testGuestReady(2),"Ready did not reach the host");
+    pump(.01,30);require(gr[1]->testReady()&&gr[2]->testReady(),"A guest's lobby does not show them ready");
+    gr[1]->command(ExplorerMenu::CoopReady);until=GetTickCount64()+10000;while(coop.testGuestReady(1)&&coop.testGuestReady(2)&&GetTickCount64()<until)pump(.01,1);   /* selected again: not ready after all (playtest 2026-12-17); either guest may be player 2 */
+    require(coop.testGuestReady(1)!=coop.testGuestReady(2)&&!gr[1]->testReady(),"A guest could not take back Ready: host "+std::to_string(coop.testGuestReady(1))+std::to_string(coop.testGuestReady(2))+" guest "+std::to_string(gr[1]->testReady())+" compatible "+std::to_string(gr[1]->testCompatible()));
+    gr[1]->command(ExplorerMenu::CoopReady);until=GetTickCount64()+10000;while(!(coop.testGuestReady(1)&&coop.testGuestReady(2))&&GetTickCount64()<until)pump(.01,1);
+    require(coop.testGuestReady(1)&&coop.testGuestReady(2),"A guest could not ready again");
+    coop.command(ExplorerMenu::CoopStart);require(g_split.active()&&scene.coopVersus,"The match did not start: "+explorer_service::utf8(scene.menu.message));
+    until=GetTickCount64()+20000;while(!(gr[1]->playing()&&gr[2]->playing()&&gs[1]->coopVersus&&gs[2]->coopVersus)&&GetTickCount64()<until)pump(1./30,1);
+    require(gr[1]->playing()&&gr[2]->playing(),"The guests did not enter the match: host "+coop.connection.status()+" queued "+std::to_string(coop.connection.queuedBytes())+" | guest "+gr[1]->connection.status()+" / "+explorer_service::utf8(gs[1]->menu.message)+" active "+std::to_string(gr[1]->active())+" | "+gr[2]->connection.status()+" / "+explorer_service::utf8(gs[2]->menu.message));
+    pump(1./30,30);
+    std::array<unsigned,3> slot{};for(unsigned i=1;i<3;++i){slot[i]=gs[i]->coopLocal;log<<explorer_service::utf8(names[i])<<" is player "<<slot[i]+1<<": "<<explorer_service::utf8(gs[i]->versusText(slot[i]))<<std::endl;
+        require(slot[i]>=1&&slot[i]<=2&&gs[i]->versusText(slot[i]).find(L"YOU 0 - 0   FIRST TO 5")!=std::wstring::npos,"A guest's view of the match is wrong");
+        require(gs[i]->player.position==scene.coopMarines[slot[i]].position||std::hypot(double(gs[i]->player.position[0]-scene.coopMarines[slot[i]].position[0]),double(gs[i]->player.position[2]-scene.coopMarines[slot[i]].position[2]))<600,"A guest does not see from their own place");}
+    require(slot[1]!=slot[2],"Two guests share a place");
+    // Hicks leaves mid-match.
+    gr[1]->leave();until=GetTickCount64()+20000;while(coop.testPresentId(slot[1])&&GetTickCount64()<until)pump(1./30,1);
+    require(!coop.testPresentId(slot[1])&&!scene.coopMarines[slot[1]].health&&g_split.active(),"Hicks leaving did not empty their place");
+    log<<"Hicks left; the match goes on for 2"<<std::endl;
+    // A late joiner is told a match is on.
+    {Scene late;late.root=scene.root;late.level=scene.root/"GameData/PS1/CD/SECT11/L111LEV.MAP";late.load();late.menu.serviceSaves=false;ExplorerCoopRuntime lateRuntime(late);
+     late.menu.coopPort=L"27019";late.menu.coopAddress=L"127.0.0.1";late.menu.coopInvitation.assign(invite.begin(),invite.end());lateRuntime.command(ExplorerMenu::CoopJoin);
+     until=GetTickCount64()+20000;while(lateRuntime.active()&&GetTickCount64()<until){pump(1./30,1);lateRuntime.poll();}
+     log<<"late joiner: "<<explorer_service::utf8(late.menu.message)<<std::endl;
+     require(!lateRuntime.active()&&late.menu.message.find(L"match is in progress")!=std::wstring::npos,"A late joiner was not turned away");}
+    require(gr[2]->playing()&&g_split.active(),"The match stopped");
+    log<<"passed"<<std::endl;
+}
+void onlineTeamSelfTest(){
+    // Team Deathmatch for four: this game hosts (as a Deathmatch lobby's Start does, from its roster) and three separate
+    // guest games each get the snapshot made for them. Red: the host and player 3. Blue: players 2 and 4.
+    auto require=[](bool ok,const std::string& why){if(!ok)throw std::runtime_error(why);};std::ofstream log(scene.root/"decompilation/reports/online-team.txt");
+    struct Restore{~Restore(){g_split.stop();coop.testMultiHost(false);coop.leave();}}restore;
+    if(versusArenaPath(scene.root,0).empty()){log<<"skipped: no PS1 data"<<std::endl;return;}
+    const auto hostFile=scene.root/"decompilation/reports/service-host-test.txt";std::error_code e;fs::remove(hostFile,e);
+    scene.menu.servicePath=hostFile;scene.menu.serviceSaves=true;scene.menu.service.clear();scene.menu.playerNames={L"Ripley",L""};
+    const std::array<std::wstring,4> names{L"Ripley",L"Hicks",L"Bishop",L"Vasquez"};
+    std::array<std::unique_ptr<Scene>,4> guestScenes;std::array<std::unique_ptr<ExplorerCoopRuntime>,4> guests;std::array<std::unique_ptr<VersusReplica>,4> replicas;
+    for(unsigned id=1;id<4;++id){
+        guestScenes[id]=std::make_unique<Scene>();auto& g=*guestScenes[id];g.root=scene.root;g.level=scene.root/"GameData/PS1/CD/SECT11/L111LEV.MAP";g.load();
+        guests[id]=std::make_unique<ExplorerCoopRuntime>(g);replicas[id]=std::make_unique<VersusReplica>(g,*guests[id]);auto* rep=replicas[id].get();guests[id]->versusDecode=[rep](trilogy::coop::Reader& r){rep->read(r);};
+        const auto file=scene.root/("decompilation/reports/service-guest"+std::to_string(id)+"-test.txt");fs::remove(file,e);g.menu.servicePath=file;g.menu.serviceSaves=true;g.menu.playerNames={names[id],L""};
+    }
+    // The lobby: everyone joins, picks a team; Start waits for Ready.
+    coop.testMultiHost(true);scene.menu.coopMode=4;scene.menu.versusMap=0;scene.menu.versusLimit=0;coop.teams={0,1,0,1,0,1,0,1};
+    coop.testJoin(1,L"Hicks",40);coop.testJoin(2,L"Bishop",0);coop.testJoin(3,L"Vasquez",200);
+    log<<"host roster:\n"<<explorer_service::utf8(coop.testRoster())<<std::endl;
+    require(coop.testRoster().find(L"Players 4/8")!=std::wstring::npos&&coop.testRoster().find(L"Hicks / Blue team / Not ready")!=std::wstring::npos&&coop.testRoster().find(L"Ripley / Red team / Host")!=std::wstring::npos,"The lobby roster is wrong");
+    for(unsigned id=1;id<4;++id)coop.testReplicate(*guests[id],id,id==3);
+    require(guests[2]->testRoster().find(L"Vasquez / Blue team")!=std::wstring::npos&&guestScenes[2]->menu.coopTeam==0&&guestScenes[3]->menu.coopTeam==1,"A guest's lobby is wrong");
+    scene.menu.message.clear();coop.command(ExplorerMenu::CoopStart);require(!g_split.active()&&scene.menu.message.find(L"Ready")!=std::wstring::npos,"Start did not wait for Ready");
+    for(unsigned id=1;id<4;++id)coop.testReadyGuest(id);
+    coop.command(ExplorerMenu::CoopStart);
+    require(g_split.active()&&g_split.testOnline()&&g_split.versusTeams()&&scene.coopVersus,"Team Deathmatch did not start");
+    for(unsigned id=0;id<4;++id)require(scene.coopMarines[id].health==100,"A player did not spawn");
+    for(unsigned id=4;id<8;++id)require(!scene.coopMarines[id].health,"An empty place has a player");
+    for(unsigned id=1;id<4;++id)coop.testReplicate(*guests[id],id,id==3);
+    for(unsigned id=1;id<4;++id){auto& g=*guestScenes[id];require(g.coopLocal==id&&g.coopVersus&&g.versusText&&g.versusText(id).find(L"TEAM 0 - 0   FIRST TO 10")!=std::wstring::npos,"Guest "+std::to_string(id+1)+"'s score line is wrong");}
+    require(guestScenes[2]->versusAlly(2,0)&&!guestScenes[2]->versusAlly(2,1)&&guestScenes[1]->versusAlly(1,3),"Teammates are not marked");
+    log<<"started: 4 players, guests see TEAM 0 - 0, teammates marked"<<std::endl;
+    {const double ms=coop.testEncodeMs(1,30);log<<"a guest's snapshot: "<<ms<<" ms to make (7 guests at 15 a second: "<<ms*7*15/10<<"% of a core)"<<std::endl;require(ms<6,"Snapshots are too slow to make for 7 guests");}
+    auto m=scene.mem();
+    const unsigned width=m.w(0xa0c30),height=m.w(0xa0c32);unsigned cell=0;bool found=false;
+    for(unsigned z=2;z+2<height&&!found;++z)for(unsigned x=2;x+6<width&&!found;++x){bool ok=true;const unsigned floor=m.b(m.d(0xa0c40)+(z*width+x)*16+11);
+        for(unsigned k=0;k<5&&ok;++k){const unsigned c=m.d(0xa0c40)+(z*width+x+k)*16;ok=m.b(c+10)<20&&m.b(c+11)==floor&&m.b(c+13)>=floor+40;}
+        if(ok){cell=z*width+x;found=true;}}
+    require(found,"No open run on the map");
+    auto at=[&](unsigned c){const unsigned x=(c%width)*512+256,z=(c/width)*512+256;return Vec3s{short(int(x)-scene.player.originX),short(floorHeight(scene.grid,x,z)),short(int(z)-scene.player.originZ)};};
+    auto park=[&](unsigned id,unsigned c){g_split.testPlace(at(c),id);g_split.testActivate(id);m.w(0xa0ae4,0);g_split.testCapture();};
+    // A corner corner for whoever is out of the way.
+    unsigned corner=0;{double best=-1;const auto mid=at(cell);for(unsigned i=0;i<width*height;++i){const unsigned c=m.d(0xa0c40)+i*16;if(m.b(c+10)>=20||m.b(c+13)<m.b(c+11)+40)continue;const auto p=at(i);const double d=std::hypot(double(p[0]-mid[0]),double(p[2]-mid[2]));if(d>best){best=d;corner=i;}}}
+    trilogy::coop::PlayerInput fire{};fire.yaw=3072;fire.weapon=0;fire.buttons=trilogy::coop::Fire;trilogy::coop::PlayerInput idle{};idle.yaw=1024;
+    auto step=[&](const trilogy::coop::PlayerInput& host){for(unsigned id=1;id<4;++id)coop.testGuestInput(id,idle);coop.testStep(host);};
+    // No friendly fire: the host empties a clip at red teammate Bishop.
+    park(0,cell);park(2,cell+3);park(1,corner);park(3,corner);g_split.testActivate(0);
+    for(unsigned i=0;i<90;++i)step(fire);
+    log<<"friendly fire: Bishop health "<<scene.coopMarines[2].health<<", red kills "<<g_split.versusKills()[0]<<std::endl;
+    require(scene.coopMarines[2].health==100&&!g_split.versusKills()[0],"A round hurt a teammate");
+    // Then blue Hicks in the same place.
+    for(unsigned i=0;i<60;++i)step(idle);
+    park(0,cell);park(1,cell+3);park(2,corner);park(3,corner);g_split.testActivate(0);
+    unsigned ticks=0;for(;ticks<600&&!g_split.versusKills()[0];++ticks)step(fire);
+    require(g_split.versusKills()[0]==1&&!scene.coopMarines[1].health,"The host did not kill blue Hicks");
+    step(idle);for(unsigned id=1;id<4;++id)coop.testReplicate(*guests[id],id,id==3);
+    for(unsigned id=1;id<4;++id)log<<"guest "<<id+1<<" HUD: "<<explorer_service::utf8(guestScenes[id]->versusText(id))<<std::endl;
+    require(guestScenes[1]->versusText(1).find(L"TEAM 0 - 1")!=std::wstring::npos&&guestScenes[1]->versusText(1).find(L"Killed by Ripley")!=std::wstring::npos,"Blue Hicks's HUD is wrong");
+    require(guestScenes[2]->versusText(2).find(L"TEAM 1 - 0")!=std::wstring::npos&&guestScenes[3]->versusText(3).find(L"TEAM 0 - 1")!=std::wstring::npos,"A teammate's score is wrong");
+    require(guestScenes[1]->versusDown&&guestScenes[1]->versusDown(1)>0&&guestScenes[2]->versusDown(1)>0,"The fall is not shown to the guests");
+    // The tracker: a moving opponent shows, a moving teammate doesn't.
+    for(unsigned i=0;i<100&&!scene.coopMarines[1].health;++i)step(idle);
+    park(0,cell);park(1,cell+2);park(2,cell+1);park(3,cell+4);
+    {trilogy::coop::PlayerInput walk=idle;walk.forward=1000;for(unsigned i=0;i<3;++i){for(unsigned id=1;id<4;++id)coop.testGuestInput(id,walk);coop.testStep(walk);}}
+    for(unsigned id=1;id<4;++id)coop.testReplicate(*guests[id],id,id==3);
+    {auto& g=*guestScenes[2];std::vector<std::array<double,2>> seen;g.versusContacts(2,g.player.position,g.yaw,seen);log<<"Bishop's tracker: "<<seen.size()<<" contact(s)"<<std::endl;require(seen.size()==2,"Red Bishop's tracker should show the two blue players only");}
+    // Vasquez leaves mid-match: their place empties, the match goes on.
+    coop.testDrop(3);require(!scene.coopMarines[3].health&&g_split.active()&&!(scene.versusDown&&scene.versusDown(3)),"A guest leaving did not empty their place");
+    step(idle);for(unsigned id=1;id<3;++id)coop.testReplicate(*guests[id],id,id==2);
+    require(!guestScenes[1]->versusAlly(1,3)&&!guestScenes[2]->versusDown(3),"The guests still see the player who left");
+    // The end: red reaches the limit.
+    g_split.versusKillLimit(1);step(idle);for(unsigned id=1;id<3;++id)coop.testReplicate(*guests[id],id,id==2);
+    log<<"results:\n"<<explorer_service::utf8(guestScenes[1]->menu.coopScoreText)<<std::endl;
+    require(g_split.versusOver()&&g_split.versusWinners()==0b101,"Red did not win");
+    require(guestScenes[1]->menu.coopScoreText.find(L"RED TEAM WINS 1 - 0")!=std::wstring::npos&&guestScenes[1]->menu.coopScoreText.find(L"Bishop / Recruit / Red")!=std::wstring::npos,"The results are wrong");
+    {ExplorerMenu check;check.servicePath=guestScenes[2]->menu.servicePath;check.loadService();const auto* bishop=explorer_service::find(check.service,L"Bishop");
+     require(bishop&&bishop->wins==1&&bishop->matches==1,"Bishop's win was not recorded on Bishop's PC");
+     ExplorerMenu loss;loss.servicePath=guestScenes[1]->menu.servicePath;loss.loadService();const auto* hicks=explorer_service::find(loss.service,L"Hicks");
+     require(hicks&&hicks->wins==0&&hicks->deaths==1&&hicks->matches==1,"Hicks's loss was not recorded on Hicks's PC");}
+    log<<"passed"<<std::endl;
+}
+void onlineVersusSelfTest(){
+    // Online Deathmatch: this process's game hosts (as the co-op lobby's Start does) and a second, separate game is the
+    // guest, fed the host's snapshots as the network would. The guest's HUD, the fall, the results and the guest's own
+    // Service Record (on its side only) are checked.
+    auto require=[](bool ok,const std::string& why){if(!ok)throw std::runtime_error(why);};std::ofstream log(scene.root/"decompilation/reports/online-versus.txt");
+    struct Restore{~Restore(){g_split.stop();coop.leave();}}restore;
+    if(versusArenaPath(scene.root,0).empty()){log<<"skipped: no PS1 data"<<std::endl;return;}
+    const auto hostFile=scene.root/"decompilation/reports/service-host-test.txt",guestFile=scene.root/"decompilation/reports/service-guest-test.txt";std::error_code e;fs::remove(hostFile,e);fs::remove(guestFile,e);
+    scene.menu.servicePath=hostFile;scene.menu.serviceSaves=true;scene.menu.service.clear();scene.menu.playerNames={L"Ripley",L""};
+    coop.remoteName=L"Hicks";coop.remoteExp=40;
+    Scene guestScene;guestScene.root=scene.root;guestScene.level=scene.root/"GameData/PS1/CD/SECT11/L111LEV.MAP";guestScene.load();ExplorerCoopRuntime guest(guestScene);
+    VersusReplica replica(guestScene,guest);guest.versusDecode=[&](trilogy::coop::Reader& r){replica.read(r);};
+    guestScene.menu.servicePath=guestFile;guestScene.menu.serviceSaves=true;guestScene.menu.playerNames={L"Hicks",L""};explorer_service::ensure(guestScene.menu.service,L"Hicks").exp=40;
+    scene.menu.versusMap=0;scene.menu.versusLimit=0;
+    g_split.testOnlineStart();
+    require(g_split.active()&&g_split.testOnline()&&scene.coopVersus&&!coop.localSplit&&!scene.menu.splitSession&&!g_split.views(),"Online Deathmatch did not start as an online host");
+    coop.testReplicate(guest);
+    require(guestScene.level.filename()=="L111LEV.MAP"&&guestScene.coopVersus&&guestScene.coopLocal==1,"The guest did not load the Deathmatch map");
+    require(guestScene.versusText&&guestScene.versusText(1).find(L"YOU 0 - 0   FIRST TO 5")!=std::wstring::npos,"The guest's score line is wrong");
+    log<<"guest map "<<guestScene.level.filename().string()<<", score line ok"<<std::endl;
+    auto m=scene.mem();auto& a=scene.coopMarines[0];auto& b=scene.coopMarines[1];
+    const unsigned width=m.w(0xa0c30),height=m.w(0xa0c32),grid=m.d(0xa0c40);unsigned cell=0;bool found=false;
+    for(unsigned z=2;z+2<height&&!found;++z)for(unsigned x=2;x+6<width&&!found;++x){bool ok=true;const unsigned floor=m.b(grid+(z*width+x)*16+11);
+        for(unsigned k=0;k<5&&ok;++k){const unsigned c=grid+(z*width+x+k)*16;ok=m.b(c+10)<20&&m.b(c+11)==floor&&m.b(c+13)>=floor+40;}
+        if(ok){cell=z*width+x;found=true;}}
+    require(found,"No open run on the map");
+    auto at=[&](unsigned c){const unsigned x=(c%width)*512+256,z=(c/width)*512+256;return Vec3s{short(int(x)-scene.player.originX),short(floorHeight(scene.grid,x,z)),short(int(z)-scene.player.originZ)};};
+    g_split.testPlace(at(cell),0);g_split.testPlace(at(cell+3),1);
+    for(unsigned id=0;id<2;++id){g_split.testActivate(id);m.w(0xa0ae4,0);g_split.testCapture();}g_split.testActivate(0);
+    trilogy::coop::PlayerInput fire{};fire.yaw=3072;fire.weapon=0;fire.buttons=trilogy::coop::Fire;trilogy::coop::PlayerInput idle{};idle.yaw=1024;
+    unsigned ticks=0;for(;ticks<600&&g_split.versusKills()[0]==0;++ticks){coop.testGuestInput(idle);coop.testStep(fire);}
+    require(g_split.versusKills()[0]==1&&!b.health,"The host did not kill the guest");
+    coop.testStep(idle);coop.testReplicate(guest);
+    log<<"guest HUD: "<<explorer_service::utf8(guestScene.versusText(1))<<std::endl;
+    require(guestScene.versusText(1).find(L"YOU 0 - 1")!=std::wstring::npos&&guestScene.versusText(1).find(L"Killed by Ripley")!=std::wstring::npos,"The guest's HUD did not show the kill");
+    require(scene.versusText(0).find(L"You killed Hicks")!=std::wstring::npos,"The host's feed does not name the guest");
+    require(!guestScene.player.health&&guestScene.versusDown&&guestScene.versusDown(1)>0,"The guest's own death is not shown");
+    for(unsigned i=0;i<100&&!b.health;++i){coop.testGuestInput(idle);coop.testStep(idle);}
+    coop.testReplicate(guest);require(guestScene.player.health==100&&!guestScene.versusDown(1),"The guest did not come back");
+    {   /* online strafing has inertia (playtest 2026-12-20: A/D spamming like Halo 3, not CS 1.6): it builds up, and a reversal drifts through the middle */
+     g_split.testPlace(at(cell+1),0);g_split.testPlace(at(cell+4),1);
+     trilogy::coop::PlayerInput side=idle;side.yaw=0;std::vector<int> moved;
+     auto stepSide=[&](short strafe){side.strafe=strafe;const int before=a.position[0];coop.testGuestInput(idle);coop.testStep(side);moved.push_back(a.position[0]-before);};
+     for(unsigned i=0;i<6;++i)stepSide(0);moved.clear();
+     for(unsigned i=0;i<10;++i)stepSide(-1000);
+     for(unsigned i=0;i<12;++i)stepSide(1000);
+     log<<"strafe per tick:";for(int d:moved)log<<" "<<d;log<<std::endl;
+     const int full=moved[9],sign=full>0?1:-1;   /* the original's own build-up from a standstill: full speed by the tenth tick (its reversal was instant) */
+     require(std::abs(full)>=48,"Strafing did not move");
+     require(moved[10]*sign>0&&moved[11]*sign>0,"An online strafe reversal is instant");
+     unsigned flip=10;while(flip<moved.size()&&moved[flip]*sign>=0)++flip;
+     require(flip>=12&&flip<=17,"An online strafe reversal takes "+std::to_string(flip-9)+" ticks to turn");
+     int back=0;for(unsigned i=10;i<moved.size();++i)back=std::max(back,-moved[i]*sign);
+     require(back>=std::abs(full)*9/10,"Online strafing does not reach full speed after a reversal");
+     for(unsigned i=0;i<6;++i)stepSide(0);}
+    {   /* online PvP's own weapons (playtest 2026-12-17): point-blank hits, armour, falloff and heads, smartgun tracking */
+     auto step=[&](const trilogy::coop::PlayerInput& in){coop.testGuestInput(idle);coop.testStep(in);};
+     auto shoot=[&](unsigned weapon,unsigned yaw,unsigned ticks){trilogy::coop::PlayerInput f=idle;f.yaw=yaw;f.weapon=weapon;f.buttons=trilogy::coop::Fire;for(unsigned i=0;i<4;++i){trilogy::coop::PlayerInput aim=idle;aim.yaw=yaw;aim.weapon=weapon;step(aim);}step(f);trilogy::coop::PlayerInput hold=idle;hold.yaw=yaw;hold.weapon=weapon;for(unsigned i=1;i<ticks;++i)step(hold);};
+     auto set=[&](unsigned health,unsigned armour){g_split.testActivate(1);m.w(0xa0ab8,health);m.w(0xa0aba,armour);m.w(0xa0ae4,0);scene.player.health=health;g_split.testCapture();g_split.testActivate(0);};
+     g_split.testActivate(0);grantCheatWeapons(m);m.w(0xa0ae4,0);g_split.testCapture();
+     g_split.testPlace(at(cell),0);g_split.testPlace(at(cell+1),1);set(100,0);shoot(0,3072,6);
+     log<<"point-blank pistol: guest health "<<b.health<<std::endl;require(b.health<100,"A pistol shot from right in front of a player did no damage");
+     g_split.testPlace(at(cell),0);g_split.testPlace(at(cell+1),1);set(100,5);shoot(0,3072,6);
+     log<<"pistol into 5 armour: guest health "<<b.health<<std::endl;require(b.health<100&&b.health>=85,"Armour swallowed a whole hit (or took too much)");
+     /* A shotgun round's whole path is checked (it was one point a tick: a player between two points took two hits, one off to
+        the side none), and it hits a player once however long it is inside them. Rounds fly +x here: along is x, aside is z. */
+     for(const auto& [along,side]:std::initializer_list<std::pair<int,int>>{{512,0},{1024,0},{640,0},{1152,0},{640,200},{1152,-200}}){auto to=at(cell);to[0]=short(to[0]+along);to[2]=short(to[2]+side);g_split.testPlace(at(cell),0);g_split.testPlace(to,1);set(300,0);shoot(1,3072,12);
+      log<<"shotgun "<<along<<" ahead, "<<side<<" aside: guest health "<<b.health<<std::endl;require(b.health>=200&&b.health<=210,"A shotgun round did not hit exactly once (about 100) "+std::to_string(along)+" ahead and "+std::to_string(side)+" aside");}
+     {const auto keep=b.position;auto& bb=scene.coopMarines[1];const unsigned close=g_split.testHitDamage(0,0,1,500);bb.position[0]=short(a.position[0]+9000);const unsigned distant=g_split.testHitDamage(0,0,1,500),head=g_split.testHitDamage(0,0,1,1000);
+      bb.position[0]=short(a.position[0]+600);const unsigned shotgunNear=g_split.testHitDamage(1,0,1,500);bb.position[0]=short(a.position[0]+7000);const unsigned shotgunFar=g_split.testHitDamage(1,0,1,500);bb.position=keep;
+      log<<"pistol close "<<close<<", far "<<distant<<", far head "<<head<<"; shotgun close "<<shotgunNear<<", far "<<shotgunFar<<std::endl;
+      require(close==13&&distant==7&&head==11&&shotgunNear==100&&shotgunFar==10,"Online damage falloff or headshots are wrong");}
+     g_split.testPlace(at(cell),0);g_split.testPlace(at(cell+3),1);set(100,0);shoot(3,3072+150,10);
+     log<<"smartgun aimed 13 degrees off: guest health "<<b.health<<std::endl;require(b.health<100,"The smartgun did not track the other player");
+     set(100,0);
+     {   /* the power weapon: none at first, then one at the map's middle within the first minute (the user, 2026-12-18) */
+      auto smartguns=[&]{unsigned n=0,cell=~0u;for(auto q:scene.pickups.active())if(m.b(q+0x20)==4){++n;cell=(m.d(q+0x1c)-m.d(0xa0c40))/16;}return std::pair{n,cell};};
+      const unsigned before=smartguns().first;unsigned waited=0;while(!smartguns().first&&waited<1800){g_split.testRunReturns(1);++waited;}
+      log<<"smartgun: "<<before<<" at first, in after "<<waited<<" more ticks, at cell "<<smartguns().second<<" (middle "<<g_split.testMiddle()<<")"<<std::endl;
+      require(smartguns().first==1&&smartguns().second==g_split.testMiddle(),"The smartgun did not come to the middle of the map within a minute");
+      {unsigned q=0;for(auto p:scene.pickups.active())if(m.b(p+0x20)==4)q=p;g_split.testCollect(0,q,4);
+       log<<"smartgun taken: back in "<<g_split.testReturnTicks(4)<<" ticks"<<std::endl;require(g_split.testReturnTicks(4)==3600,"A taken smartgun does not come back two minutes later");}}
+     {std::array<unsigned,5> kinds{};for(auto q:scene.pickups.active())if(m.b(q+0x20)<5)++kinds[m.b(q+0x20)];log<<"guns on the map: pistol "<<kinds[0]<<", shotgun "<<kinds[1]<<", pulse rifle "<<kinds[2]<<", flamethrower "<<kinds[3]<<", smartgun "<<kinds[4]<<std::endl;
+      require(std::all_of(kinds.begin(),kinds.end(),[](unsigned n){return n>0;}),"A gun is missing from the online map");}
+     {unsigned guns=0,rounds=0;for(auto q:scene.pickups.active()){guns+=m.b(q+0x20)==4;rounds+=m.b(q+0x20)==14;}
+      log<<"pickups moved in from outside: "<<g_split.testMoved()<<", smartguns "<<guns<<", smartgun rounds "<<rounds<<std::endl;
+      {bool right=true;for(auto q:scene.pickups.active()){const unsigned k=m.b(q+0x20),n=m.b(q+0x21);right&=(k!=2||n==99)&&(k!=11||n==33)&&((k!=1&&k!=10&&k!=26)||n==8)&&(k!=4||n==99);}
+       require(right,"Online pickups do not carry 99 pulse rifle / 33 magazine / 8 shotgun / 99 smartgun rounds");}
+      require(g_split.testMoved()>0&&guns==1&&rounds==0,"Online pickups were not arranged (moved in from the network map's parking strip, one smartgun, no smartgun rounds)");}
+     {   /* no ammunition without the gun; the pulse rifle stops at 200 (playtest 2026-12-17) */
+      auto m0=scene.mem();g_split.testActivate(0);m0.b(0xa0ab4,m0.b(0xa0ab4)&~8u);m0.w(0xa0ac2,0);g_split.testCapture();
+      const unsigned w=m0.w(0xa0c30);const auto c=at(cell);(void)c;
+      g_split.testDropAt(10,8,0,cell%w,cell/w);g_split.testPlace(at(cell),0);g_split.testPlace(at(cell+4),1);
+      for(unsigned i=0;i<4;++i){coop.testGuestInput(idle);coop.testStep(idle);}
+      g_split.testActivate(0);auto m1=scene.mem();unsigned shells=0;for(auto q:scene.pickups.active())shells+=m1.b(q+0x20)==10&&(m1.d(q+0x1c)-m1.d(0xa0c40))/16==cell;const bool noGun=!(m1.b(0xa0ab4)&8)&&m1.w(0xa0ac2)==0;
+      m1.b(0xa0ab4,m1.b(0xa0ab4)|16);m1.w(0xa0ac4,100);m1.w(0xa0ac6,1);scene.hud.syncAmmo();g_split.testCapture();
+      g_split.testDropAt(11,33,0,(cell+1)%w,(cell+1)/w);g_split.testPlace(at(cell+1),0);
+      for(unsigned i=0;i<4;++i){coop.testGuestInput(idle);coop.testStep(idle);}
+      g_split.testActivate(0);auto m2=scene.mem();unsigned clipsLeft=0;for(auto q:scene.pickups.active())clipsLeft+=m2.b(q+0x20)==11&&(m2.d(q+0x1c)-m2.d(0xa0c40))/16==cell+1;
+      const unsigned total=m2.w(0xa0ac4)+m2.w(0xa0ac6)*100u;
+      m2.w(0xa0ac4,40);m2.w(0xa0ac6,0);scene.hud.syncAmmo();g_split.testCapture();
+      for(unsigned i=0;i<4;++i){coop.testGuestInput(idle);coop.testStep(idle);}
+      g_split.testActivate(0);auto m3=scene.mem();const unsigned after=m3.w(0xa0ac4)+m3.w(0xa0ac6)*100u;unsigned clipsAfter=0;for(auto q:scene.pickups.active())clipsAfter+=m3.b(q+0x20)==11&&(m3.d(q+0x1c)-m3.d(0xa0c40))/16==cell+1;
+      unsigned mapClips=0;for(auto q:scene.pickups.active())mapClips+=m3.b(q+0x20)==11;
+      log<<"shells left for a player without a shotgun: "<<shells<<(noGun?" (none taken)":" (taken!)")<<"; pulse at 200: clip left "<<clipsLeft<<", total "<<total<<"; at 40: took it "<<(clipsAfter==0)<<", total "<<after<<"; pulse clips on the map "<<mapClips-clipsAfter<<std::endl;
+      require(shells==1&&noGun,"A player took ammunition for a gun they have not got");
+      require(clipsLeft==1&&total==200,"A pulse rifle clip was taken past 200 rounds");
+      require(clipsAfter==0&&after==73&&m3.w(0xa0ac6)==0,"A 33-round pulse rifle magazine did not add 33 loose rounds (40 -> 73)");
+     }
+     {g_split.testActivate(1);grantCheatWeapons(m);scene.hud.select(1);m.w(0xa0ae4,0);g_split.testCapture();g_split.testActivate(0);
+      const unsigned before=unsigned(scene.pickups.active().size());g_split.testPlace(at(cell),0);g_split.testPlace(at(cell+1),1);set(5,0);
+      idle.weapon=1;shoot(0,3072,6);idle.weapon=0;
+      log<<"guest killed holding the shotgun: health "<<b.health<<" weapon "<<b.weapon<<", dropped "<<g_split.testDropped()<<", pickups "<<before<<" -> "<<scene.pickups.active().size()<<std::endl;
+      require(!b.health&&g_split.testDropped()==1&&scene.pickups.active().size()==before+1,"A dead player did not drop their weapon");
+      for(unsigned i=0;i<100&&!b.health;++i){coop.testGuestInput(idle);coop.testStep(idle);}}
+     {g_split.testActivate(1);grantCheatWeapons(m);m.w(0xa0ae4,0);g_split.testCapture();g_split.testActivate(0);g_split.testPlace(at(cell),0);g_split.testPlace(at(cell+4),1);
+      trilogy::coop::PlayerInput flame=idle;flame.weapon=4;for(unsigned i=0;i<20;++i){coop.testGuestInput(flame);coop.testStep(idle);coop.testReplicate(guest);}
+      flame.buttons=trilogy::coop::Fire;unsigned peak=0;for(unsigned i=0;i<20;++i){coop.testGuestInput(flame);coop.testStep(idle);coop.testReplicate(guest);peak=std::max(peak,guest.testGuestFlame());}
+      flame.buttons=0;for(unsigned i=0;i<90;++i){coop.testGuestInput(flame);coop.testStep(idle);coop.testReplicate(guest);}
+      log<<"guest's flame loop: level "<<peak<<" while firing, "<<guest.testGuestFlame()<<" three seconds after"<<std::endl;
+      require(peak>0&&guest.testGuestFlame()==0,"The guest's flamethrower sound did not stop");}
+    }
+    {g_split.testPlace(at(cell),0);g_split.testPlace(at(cell+3),1);trilogy::coop::PlayerInput walk=idle;walk.forward=1000;for(unsigned i=0;i<3;++i){coop.testGuestInput(idle);coop.testStep(walk);}coop.testReplicate(guest);
+     std::vector<std::array<double,2>> seen;guestScene.versusContacts(1,guestScene.player.position,guestScene.yaw,seen);require(seen.size()==1,"The moving host is not on the guest's tracker");}
+    g_split.versusKillLimit(1);coop.testGuestInput(idle);coop.testStep(idle);coop.testReplicate(guest);
+    log<<"results on the guest:\n"<<explorer_service::utf8(guestScene.menu.coopScoreText)<<std::endl;
+    require(g_split.versusOver()&&guestScene.menu.open&&guestScene.menu.page=="coop-results"&&guestScene.menu.coopScoreText.find(L"Ripley WINS")!=std::wstring::npos&&guestScene.menu.coopScoreText.find(L"Hicks / Private")!=std::wstring::npos,"The guest did not get the results");
+    {const auto* hostHicks=explorer_service::find(scene.menu.service,L"Hicks");require(!hostHicks,"The host kept the guest's record");
+     const auto* ripley=explorer_service::find(scene.menu.service,L"Ripley");require(ripley&&ripley->wins==1,"The host's record missing");
+     ExplorerMenu check;check.servicePath=guestFile;check.loadService();const auto* hicks=explorer_service::find(check.service,L"Hicks");
+     require(hicks&&hicks->matches==1&&hicks->wins==0&&hicks->deaths==2&&hicks->exp==40+explorer_service::matchExp(0,0,false)&&check.serviceRejected==0,"The guest's own record did not take the match");
+     log<<"guest record: Hicks "<<hicks->exp<<" EXP"<<std::endl;}
+    coop.testReplicate(guest);{const auto* again=explorer_service::find(guestScene.menu.service,L"Hicks");require(again&&again->matches==1,"The guest counted the match twice");}
+    coop.lobbyForTest();require(!g_split.active()&&!scene.coopVersus,"Back in the lobby, the match was not cleared");
+    coop.testReplicate(guest);require(!guestScene.coopVersus&&!replica.on,"The guest did not leave the match");
+    log<<"passed"<<std::endl;
+}
 void splitScreenSelfTest(){
     auto require=[](bool ok,const std::string& why){if(!ok)throw std::runtime_error(why);};std::ofstream log(scene.root/"decompilation/reports/split-screen.txt");
     const auto save=SplitScreen::savePath(scene.root);std::string kept;bool hadSave=fs::exists(save);if(hadSave){std::ifstream f(save,std::ios::binary);kept.assign(std::istreambuf_iterator<char>(f),{});}
@@ -4552,7 +5444,7 @@ void splitScreenSelfTest(){
         const auto* a=at(y);const auto* b=at(y+h/2);r[0]+=a[0]+a[1]+a[2]>30;r[1]+=b[0]+b[1]+b[2]>30;r[2]+=std::abs(a[0]-b[0])+std::abs(a[1]-b[1])+std::abs(a[2]-b[2])>30;}const double n=double(w)*(h/2);return std::array<double,3>{r[0]/n,r[1]/n,r[2]/n};};
     // the menus
     pick(L"Play Game");pick(L"Multiplayer");require(scene.menu.labels()==std::vector<std::wstring>{L"Online Co-Op",L"Split-screen",L"Back"},"Multiplayer page entries incorrect");
-    pick(L"Split-screen");require(scene.menu.page=="split"&&scene.menu.labels()==std::vector<std::wstring>{L"Campaign",L"Survival",L"Back"},"Split-screen page missing or its entries incorrect");
+    pick(L"Split-screen");require(scene.menu.page=="split"&&scene.menu.labels()==std::vector<std::wstring>{L"Campaign",L"Survival",L"Deathmatch",L"Back"},"Split-screen page missing or its entries incorrect");
     require(scene.menu.splitPlayers&&scene.menu.splitPlayers().find(L"PLAYER 2")!=std::wstring::npos,"Players panel missing");
     pick(L"Campaign");require(scene.menu.labels()==std::vector<std::wstring>{L"New campaign",L"Back"},"Campaign page without a save incorrect");
     pick(L"New campaign");require(scene.menu.page=="split-difficulty","Difficulty page missing");pick(L"Raging Terror");
@@ -4684,9 +5576,201 @@ void orphanAudit(){   /* development: enemy records counted in a level's alien t
         {unsigned empty=0;std::string list;for(unsigned i=0;i<m.w(0xa0c1e);++i){const unsigned o=0x320000+i*40;if(m.b(o+24)==25&&!(m.b(o+25)&2)){++empty;list+=" "+std::to_string(i);}}out<<"  "<<path.filename().string()<<" crates without a link:"<<list<<"\n";}}
     out<<orphans<<" orphans\n";
 }
+void randomSettingsSelfTest(){   /* Start > difficulty > Randomised > the Randomiser page: each shuffle on or off, and a seed of your own */
+ auto require=[](bool ok,const std::string& why){if(!ok)throw std::runtime_error(why);};std::ofstream log(scene.root/"decompilation/reports/random-settings.txt");
+ using M=ExplorerMenu;
+ {ExplorerMenu menu;menu.open=true;menu.page="new-mode";menu.selection=1;menu.key(VK_RETURN);require(menu.page=="new-random","Randomised did not open the Randomiser page");
+  require(menu.labels()==std::vector<std::wstring>{L"Enemies: Shuffled",L"Items: Shuffled",L"Level order: Shuffled",L"Starting weapons: All four",L"Praetorian mini-boss: Off",L"Elite squads: Off",L"Enemy speed: Original",L"Seed: Random",L"Start game",L"Back"},"The Randomiser page's rows are wrong");
+  menu.selection=6;for(const auto* want:{L"Enemy speed: Slow",L"Enemy speed: Fast",L"Enemy speed: Mixed",L"Enemy speed: Original"}){menu.key(VK_RETURN);require(menu.labels()[6]==want,"Enter did not step Enemy speed through Slow, Fast, Mixed and Original");}
+  menu.key(VK_LEFT);require(menu.labels()[6]==L"Enemy speed: Mixed"&&(menu.randomShuffle&(M::RandomSpeedFast|M::RandomSpeedSlow))==(M::RandomSpeedFast|M::RandomSpeedSlow),"Left did not step Enemy speed back");menu.key(VK_RIGHT);require(menu.randomShuffle==15,"Enemy speed: Original left a bit set");
+  menu.selection=5;for(const auto* want:{L"Elite squads: Some",L"Elite squads: Many",L"Elite squads: Off"}){menu.key(VK_RETURN);require(menu.labels()[5]==want,"Enter did not step Elite squads through Off, Some and Many");}
+  menu.key(VK_LEFT);require(menu.labels()[5]==L"Elite squads: Many"&&(menu.randomShuffle&M::RandomElitesMany),"Left did not step Elite squads back");menu.key(VK_RIGHT);require(menu.randomShuffle==15,"Elite squads: Off left a bit set");
+  menu.selection=4;menu.key(VK_RETURN);require(menu.labels()[4]==L"Praetorian mini-boss: On"&&(menu.randomShuffle&M::RandomQueen),"The Praetorian row did not switch on");menu.key(VK_LEFT);require(menu.labels()[4]==L"Praetorian mini-boss: Off"&&menu.randomShuffle==15,"The Praetorian row did not switch off");
+  menu.selection=0;for(const auto* want:{L"Enemies: Aliens only",L"Enemies: Humanoids only",L"Enemies: Facehuggers only",L"Enemies: Original",L"Enemies: Shuffled"}){menu.key(VK_RETURN);require(menu.labels()[0]==want,"Enter did not step the Enemies row through its five choices");}
+  menu.key(VK_LEFT);require(menu.labels()[0]==L"Enemies: Original"&&!(menu.randomShuffle&M::RandomEnemies),"Left did not step the Enemies row back");menu.key(VK_RIGHT);require(menu.randomShuffle==15,"Enemies: Shuffled is not plain shuffling");
+  for(unsigned row=1;row<4;++row){menu.selection=row;menu.key(VK_RETURN);require(!(menu.randomShuffle&(1u<<row)),"Enter did not switch off row "+std::to_string(row));menu.key(VK_LEFT);require(menu.randomShuffle&(1u<<row),"Left did not switch row "+std::to_string(row)+" back on");}
+  menu.selection=1;menu.key(VK_RIGHT);require(menu.labels()[1]==L"Items: Original"&&menu.randomShuffle==13,"Items: Original did not show");menu.key(VK_RIGHT);
+  menu.selection=7;menu.key(VK_RETURN);require(menu.randomSeedEditing&&menu.labels()[7]==L"Seed: _","Enter on Seed did not start typing");
+  for(wchar_t c:std::wstring(L"42x42"))menu.inputCharacter(c);menu.key(VK_BACK);menu.inputCharacter(L'7');require(menu.labels()[7]==L"Seed: 4247_","Typing the seed went wrong");
+  menu.key(VK_RETURN);require(!menu.randomSeedEditing&&menu.randomSeedChoice==4247&&menu.labels()[7]==L"Seed: 4247","The typed seed was not kept");
+  menu.key(VK_RETURN);for(wchar_t c:std::wstring(L"99999999999"))menu.inputCharacter(c);menu.key(VK_ESCAPE);require(menu.randomSeedChoice==4247999999u&&menu.page=="new-random","A seed past 32 bits was accepted, or Escape left the page");
+  menu.key(VK_LEFT);require(menu.randomSeedChoice==0&&menu.labels()[7]==L"Seed: Random","Left did not set the seed back to Random");
+  menu.selection=8;require(menu.key(VK_RETURN)==ExplorerMenu::Start&&menu.startRandomised,"Start game did not start a Randomised game");
+  ExplorerMenu other;other.page="new-mode";other.open=true;other.selection=0;require(other.key(VK_RETURN)==ExplorerMenu::Start&&!other.startRandomised,"Normal game did not start straight away");}
+ const auto keepShuffle=scene.menu.randomShuffle;const auto keepSeed=scene.menu.randomSeedChoice;
+ struct Layout{std::vector<unsigned> enemies,pickups;std::vector<bool> open;};
+ auto layout=[&](const std::string& code,unsigned shuffle,std::uint32_t seed){scene.randomised=shuffle!=99;scene.randomShuffle=shuffle==99?15:shuffle;scene.randomSeed=seed;scene.isolationStage=0;scene.randomStart=0;
+  for(auto& p:scene.physicalLevels)if(p.stem().string()=="L"+code+"LEV")scene.level=p;scene.load();auto m=scene.mem();Layout l;
+  for(unsigned i=0,b=m.d(0xa0c48);i<m.w(0xa0c1a);++i)l.enemies.push_back(m.b(b+i*20)|m.b(b+i*20+5)<<8|m.b(b+i*20+14)<<16);
+  for(unsigned i=0,b=m.d(0xa0c54);i<m.w(0xa0c1c);++i){const unsigned r=b+i*8;l.pickups.push_back(m.b(r+2)|m.b(r+3)<<8|m.b(r+4)<<16);l.open.push_back(!m.b(r+6)&&!m.b(m.d(0xa0c40)+(m.b(r+1)*m.w(0xa0c30)+m.b(r))*16+5));}return l;};
+ for(const std::string code:{"111","154","213"}){
+  const auto plain=layout(code,99,0),all=layout(code,15,31337),enemies=layout(code,M::RandomEnemies,31337),items=layout(code,M::RandomItems,31337),none=layout(code,0,31337);
+  require(all.enemies!=plain.enemies&&all.pickups!=plain.pickups,code+": everything on did not shuffle");
+  {const auto hug=layout(code,15|M::RandomAliens|M::RandomHumans,31337);auto m=scene.mem();
+   require(hug.pickups==all.pickups,code+": Facehuggers only changed the items");
+   for(size_t i=0;i<plain.enemies.size();++i){const unsigned was=all.enemies[i]&255,now=hug.enemies[i]&255;if(was!=(plain.enemies[i]&255))require(now==2,code+": a shuffled enemy is not a facehugger");}
+   for(unsigned i=0,raw=m.d(0xa0c58);i<m.w(0xa0c1e);++i){const unsigned o=raw+i*16;if(m.b(o+2)!=25)continue;
+    if(!(m.b(o+3)&2)){require(m.b(o+6)!=255&&m.b(o+7)!=255,code+": a crate with room has no facehugger");continue;}
+    require(m.b(o+6)<m.w(0xa0c1a)&&m.b(m.d(0xa0c48)+m.b(o+6)*20)==2,code+": a crate's enemy is not a facehugger");}
+   require(hug.enemies.size()>plain.enemies.size(),code+": no crate got a facehugger");
+   require(m.w(0xa0bc8+4)>=hug.enemies.size()-plain.enemies.size(),code+": the new facehuggers are not counted");
+   unsigned freed=0;for(unsigned i=0,raw=m.d(0xa0c58);i<m.w(0xa0c1e)&&!freed;++i){const unsigned o=raw+i*16,link=m.b(o+6);if(m.b(o+2)!=25||!(m.b(o+3)&2)||link<plain.enemies.size())continue;
+    const auto before=scene.enemies->active().size();scene.enemies->crateEnemy(0x320000+i*40,link);require(scene.enemies->active().size()==before+1,code+": breaking a crate let no facehugger out");
+    for(auto e:scene.enemies->active())if(m.b(e+0x77)==link){require(m.b(e+0x74)==2,code+": the crate let out something else");++freed;}}
+   require(freed==1,code+": the crate's facehugger was not found");}
+  {const auto fast=layout(code,15|M::RandomSpeedFast,31337),slow=layout(code,15|M::RandomSpeedSlow,31337),mixed=layout(code,15|M::RandomSpeedFast|M::RandomSpeedSlow,31337),again=layout(code,15|M::RandomSpeedFast|M::RandomSpeedSlow,31337);
+   require(fast.pickups==all.pickups&&mixed.pickups==all.pickups&&again.enemies==mixed.enemies,code+": Enemy speed changed the items, or Mixed was not the same twice");bool varied=false;
+   for(size_t i=0;i<all.enemies.size();++i){const unsigned kind=all.enemies[i]&255,speed=all.enemies[i]>>16&255,mix=mixed.enemies[i]>>16&255;
+    require((fast.enemies[i]&0xffff)==(all.enemies[i]&0xffff)&&(mixed.enemies[i]&0xffff)==(all.enemies[i]&0xffff),code+": Enemy speed changed which enemies the seed gives");
+    if(kind<2||kind==10||kind>14||!speed){require(fast.enemies[i]==all.enemies[i]&&slow.enemies[i]==all.enemies[i]&&mixed.enemies[i]==all.enemies[i],code+": Enemy speed touched an egg, host or vent");continue;}
+    require((fast.enemies[i]>>16&255)==unsigned(std::lround(speed*1.5))&&(slow.enemies[i]>>16&255)==unsigned(std::lround(speed*.75)),code+": Fast or Slow is not 1.5x or 0.75x");
+    require(mix>=unsigned(std::lround(speed*.75))&&mix<=unsigned(std::lround(speed*1.5)),code+": a Mixed speed is out of range");varied|=mix!=speed;}
+   require(varied,code+": Mixed left every enemy at its usual speed");}
+  require(enemies.enemies==all.enemies&&enemies.pickups==plain.pickups,code+": Enemies alone moved items, or gave other enemies");
+  require(items.enemies==plain.enemies,code+": Items alone changed the enemies");
+  require(none.enemies==plain.enemies&&none.pickups==plain.pickups,code+": with everything off the level changed");
+  if(code!="111")require(items.pickups==all.pickups,code+": the same seed gave other items with enemies off");
+  for(const unsigned only:{M::RandomAliens,M::RandomHumans}){const auto o=layout(code,M::RandomEnemies|only,31337);unsigned changed=0;require(o.pickups==plain.pickups,code+": an enemy choice moved items");
+   for(size_t i=0;i<plain.enemies.size();++i){const unsigned was=plain.enemies[i]&255,now=o.enemies[i]&255;if(o.enemies[i]==plain.enemies[i])continue;++changed;
+    require(only==M::RandomAliens?now>=2&&now<=6:now>=11&&now<=14,code+": "+(only==M::RandomAliens?std::string("Aliens only"):std::string("Humanoids only"))+" made kind "+std::to_string(now)+" from "+std::to_string(was));}
+   require(changed>0,code+": an enemy choice changed nothing");}
+  log<<code<<": each shuffle stays on its own\n";}
+ {const auto plain=layout("111",99,0),weapons=layout("111",M::RandomWeapons,31337),items=layout("111",M::RandomItems,31337);
+  require(weapons.enemies==plain.enemies,"Starting weapons alone changed the enemies");
+  for(unsigned w=1;w<5;++w){bool found=false;for(size_t i=0;i<weapons.pickups.size();++i)found|=(weapons.pickups[i]&255)==w&&weapons.open[i];require(found,"Starting weapons alone left weapon "+std::to_string(w)+" out of the first level");}
+  unsigned all=0;for(unsigned w=1;w<5;++w){for(size_t i=0;i<items.pickups.size();++i)if((items.pickups[i]&255)==w&&items.open[i]){++all;break;}}
+  log<<"starting weapons alone: all four in 1.1.1; items without them: "<<all<<" of 4 in the open there\n";}
+ // Praetorian: one smaller, weaker Queen, only where there's room, never beside a real Queen, and the rest of the layout untouched
+ {unsigned levels=0,with=0,twice=0;std::string where;for(auto& path:std::vector<fs::path>(scene.physicalLevels)){const auto stem=path.stem().string();if(stem.size()!=7||stem.substr(4)!="LEV")continue;const auto code=stem.substr(1,3);++levels;
+   const auto plain=layout(code,15,4242);const auto room=Scene::praetorianHosts(scene.mem());const auto queen=layout(code,15|M::RandomQueen,4242);unsigned queens=0,added=0,other=0;
+   for(size_t i=0;i<plain.enemies.size();++i){queens+=(plain.enemies[i]&255)==7;if(queen.enemies[i]==plain.enemies[i])continue;if((queen.enemies[i]&255)==7)++added;else ++other;}
+   require(queen.pickups==plain.pickups&&!other,code+": the Praetorian changed something besides her own record");require(added<=2&&added==scene.praetorianRecords.size(),code+": more than two Praetorians, or not the ones placed");
+   require(!(queens&&added),code+": a Praetorian joined a level that has its own Queen");
+   if(added){++with;where+=" "+code+(added==2?"x2":"");twice+=added==2;auto m=scene.mem();for(auto rec:scene.praetorianRecords)require(m.b(m.d(0xa0c48)+rec*20+6)==255,code+": a Praetorian kept a lair exit link");
+    if(added==2){const unsigned a=m.d(0xa0c48)+scene.praetorianRecords[0]*20,b=m.d(0xa0c48)+scene.praetorianRecords[1]*20;const int dx=int(m.b(a+1))-int(m.b(b+1)),dz=int(m.b(a+2))-int(m.b(b+2));
+     require(dx*dx+dz*dz>=144,code+": two Praetorians placed too close together");bool big=false;for(auto& h:room)big|=h.record==scene.praetorianRecords[1]&&h.room>=Scene::PraetorianRoomForTwo;require(big,code+": a second Praetorian in an area too small for two");}}
+   require(bool(added)==!room.empty(),code+": a level with room got no Praetorian, or one without room got her (hosts "+std::to_string(room.size())+", added "+std::to_string(added)+", Queens "+std::to_string(queens)+")");}
+  log<<"Praetorian on, seed 4242: in "<<with<<" of "<<levels<<" levels ("<<twice<<" with two):"<<where<<"\n";require(twice>0,"No level has room for two Praetorians");require(with>=10,"Too few levels have room for a Praetorian");}
+ for(const std::string code:{"141","213","331"}){layout(code,15|M::RandomQueen,77);auto m=scene.mem();require(!scene.praetorianRecords.empty(),code+": no Praetorian");const int record=int(scene.praetorianRecords[0]);require(scene.mission.praetorian,code+": no Praetorian, or the mission would call her the Queen");
+  const unsigned r=m.d(0xa0c48)+unsigned(record)*20;scene.player.position[0]=std::int16_t(m.b(r+1)*512+256-m.w(0xa0c34));scene.player.position[2]=std::int16_t(m.b(r+2)*512+256-m.w(0xa0c36));
+  scene.menu.open=false;scene.mission.briefing=false;scene.player.health=100;scene.menu.godMode=true;unsigned found=0;
+  for(unsigned t=0;t<90&&!found;++t){scene.tick(0,0);for(auto e:scene.enemies->active())if(m.b(e+0x74)==7&&m.b(e+0x77)==unsigned(record)&&m.w(e+0xb4)==Scene::PraetorianScale)found=e;}
+  require(found,code+": the Praetorian never came out at her size");
+  require(m.s(found+0x58)==int((80+m.w(0x96234))*16*2)&&!m.w(found+0x4e)&&(m.b(found+0x6c)&2),code+": the Praetorian's health is not twice a synthetic's, or she was not let loose");
+  log<<code<<": Praetorian out at scale "<<m.w(found+0xb4)<<", health "<<m.s(found+0x58)<<"\n";
+  require(std::find(scene.enemies->praetorians.begin(),scene.enemies->praetorians.end(),found)!=scene.enemies->praetorians.end(),code+": the Praetorian is not drawn as one");
+  {const auto queen=scene.enemies->sprite(found);const auto keep=scene.enemies->praetorians;scene.enemies->praetorians.clear();const auto plainQueen=scene.enemies->sprite(found);scene.enemies->praetorians=keep;
+   require(queen.width==plainQueen.width&&queen.height==plainQueen.height&&queen.pixels!=plainQueen.pixels,code+": the Praetorian looks the same as the Queen");
+   unsigned dark=0,solid=0,wider=0,base=0;for(size_t i=0;i<queen.pixels.size();++i){if(queen.pixels[i]){++solid;const unsigned c=queen.pixels[i];dark+=((c>>16)&255)+((c>>8)&255)+(c&255)<240;}if(plainQueen.pixels[i])++base;}
+   for(size_t i=0;i<queen.pixels.size();++i)wider+=queen.pixels[i]&&!plainQueen.pixels[i];
+   require(dark*10>=solid*7,code+": the Praetorian is not mostly black");if(code=="141"){const unsigned w=plainQueen.width,h=plainQueen.height,W=w*2+8;std::vector<unsigned> sheet(size_t(W)*h,0xff303030u);
+    for(unsigned y=0;y<h;++y)for(unsigned x=0;x<w;++x){if(plainQueen.pixels[y*w+x])sheet[y*W+x]=plainQueen.pixels[y*w+x];if(queen.pixels[y*w+x])sheet[y*W+w+8+x]=queen.pixels[y*w+x];}
+    std::ofstream f(scene.root/"decompilation/reports/praetorian-frame.ppm",std::ios::binary);f<<"P6\n"<<W<<" "<<h<<"\n255\n";for(auto c:sheet){const char px[3]{char((c>>16)&255),char((c>>8)&255),char(c&255)};f.write(px,3);}}
+   require(wider>0&&wider*4<base,code+": her arms and legs did not thicken, or grew too much ("+std::to_string(wider)+" added to "+std::to_string(base)+", frame "+std::to_string(plainQueen.width)+"x"+std::to_string(plainQueen.height)+")");}scene.menu.godMode=false;}
+ {   // Elite squads: pairs arrive on their clock, hidden and reachable, black-clad, tougher, faster, quicker to fire, and off the kill count
+  auto play=[&]{scene.menu.open=false;scene.mission.briefing=false;scene.mission.complete=false;scene.player.health=100;scene.menu.godMode=true;};
+  auto kills=[&]{auto m=scene.mem();unsigned n=0;for(unsigned k=1;k<15;++k)n+=m.w(0xa0ae6+k*2);return n;};
+  std::string where;
+  for(const std::string code:{"111","213","331","154"}){
+   layout(code,15|M::RandomElitesMany,99);auto m=scene.mem();play();const unsigned base=m.w(0xa0c1a);
+   scene.eliteQuota=4;scene.eliteClock=scene.eliteDelay(0);   /* this level's own roll aside: four squads, to check them all */
+   require(scene.eliteBase==base&&!scene.eliteSquads&&scene.eliteClock>=20*30&&scene.eliteClock<180*30,code+": the first squad is not due 20-180 seconds in");
+   const auto firstClock=scene.eliteClock;
+   for(unsigned i=0;i<firstClock-2;++i)scene.eliteTick();require(!scene.eliteSquads&&scene.eliteClock==2,code+": a squad came before its time");
+   const unsigned before=kills();scene.eliteTick();scene.eliteTick();
+   require(scene.eliteSquads==1&&m.w(0x2365f0)==base+2&&m.w(0xa0c1a)==base+2&&m.d(0xa0c48)==Scene::EliteTable&&m.d(0x2365d4)==Scene::EliteTable,code+": the first squad did not arrive, or its records were not added (squads "+std::to_string(scene.eliteSquads)+", clock "+std::to_string(scene.eliteClock)+", count "+std::to_string(m.w(0x2365f0))+"/"+std::to_string(m.w(0xa0c1a))+", base "+std::to_string(base)+", free "+std::to_string(m.d(0x2365d8))+", cell "+std::to_string(scene.player.currentCell)+", drop "+std::to_string(scene.eliteDrop(m,1).has_value())+", reach "+std::to_string(scene.eliteReach)+")");
+   std::vector<unsigned> squad;for(auto e:scene.enemies->active())if(m.b(e+0x77)>=base)squad.push_back(e);
+   require(squad.size()==2&&m.b(squad[0]+0x74)==14&&m.b(squad[1]+0x74)==14,code+": a squad is not two alien handlers");
+   const unsigned kind=m.b(squad[0]+0x74),width=m.w(0xa0c30);const int pcx=int(scene.player.currentCell%width),pcz=int(scene.player.currentCell/width);
+   for(auto e:squad){const unsigned r=Scene::EliteTable+m.b(e+0x77)*20;const int want=(int(explorer_survival::kTemplates[kind][5])+m.w(0x96234))<<4;
+    require(m.s(e+0x58)==want*3,code+": an elite's health is not three times a handler's");
+    require(m.w(e+0x5e)==Scene::EliteSpeed,code+": an elite is not as fast as a xenomorph");
+    require((m.b(e+0x6c)&2)&&m.b(r+6)==255,code+": an elite is not hunting, or kept a link");
+    const int cx=m.b(r+1),cz=m.b(r+2);require(std::max(std::abs(cx-pcx),std::abs(cz-pcz))>=3,code+": an elite arrived beside the player");}
+   where+=" "+code+"("+std::to_string(kind)+" at "+std::to_string(m.b(Scene::EliteTable+base*20+1))+","+std::to_string(m.b(Scene::EliteTable+base*20+2))+")";
+   scene.eliteTick();require(scene.enemies->elites.size()==2,code+": the squad is not drawn as elites");
+   {const auto look=scene.enemies->sprite(squad[0]);const auto keep=scene.enemies->elites;scene.enemies->elites.clear();const auto plain=scene.enemies->sprite(squad[0]);scene.enemies->elites=keep;
+    unsigned darker=0,solid=0;for(size_t i=0;i<look.pixels.size()&&i<plain.pixels.size();++i)if(look.pixels[i]){++solid;auto sum=[](unsigned c){return ((c>>16)&255)+((c>>8)&255)+(c&255);};darker+=sum(look.pixels[i])<=sum(plain.pixels[i]);}
+    require(solid&&darker*10>=solid*9,code+": an elite is not drawn darker than its kind");
+    if(code=="111"){const unsigned w=plain.width,h=plain.height,W=w*2+8;std::vector<unsigned> sheet(size_t(W)*h,0xff303030u);
+     for(unsigned y=0;y<h;++y)for(unsigned x=0;x<w;++x){if(plain.pixels[y*w+x])sheet[y*W+x]=plain.pixels[y*w+x];if(look.pixels[y*w+x])sheet[y*W+w+8+x]=look.pixels[y*w+x];}
+     std::ofstream f(scene.root/"decompilation/reports/elite-frame.ppm",std::ios::binary);f<<"P6\n"<<W<<" "<<h<<"\n255\n";for(auto c:sheet){const char px[3]{char((c>>16)&255),char((c>>8)&255),char(c&255)};f.write(px,3);}}}
+   m.d(squad[0]+0x68,40);scene.eliteTick();require(m.d(squad[0]+0x68)==37,code+": an elite's refire did not count down four times as fast");
+   {unsigned rounds=0,grenades=0;for(unsigned n=0;n<200;++n){const auto g=scene.enemies->effects[0x2ab70];scene.enemies->fireEnemyShot(squad[0]);const unsigned p=m.d(0x236300);
+     if(scene.enemies->effects[0x2ab70]!=g){++grenades;continue;}require(p&&m.b(p+0x1e)==5&&m.w(p+0x1a)==3,code+": an elite's round does not take 3 health");++rounds;}
+    require(grenades>=50&&grenades<=110,code+": an elite's rounds are not about 40% grenades ("+std::to_string(grenades)+" of 200)");}
+   m.b(0xa0ab4,m.b(0xa0ab4)|4|8|16|32|64);m.w(0xa0ac2,90);m.w(0xa0ac4,80);m.w(0xa0ac6,9);m.w(0xa0acc,30);m.w(0xa0ace,0);m.w(0xa0aca,400);   /* the smartgun all but dry */
+   require(scene.eliteSupply().kind==14,code+": an elite would not leave smartgun ammunition when it is what you lack");
+   m.w(0xa0acc,100);m.w(0xa0ace,9);m.w(0xa0ac2,5);require(scene.eliteSupply().kind==10,code+": an elite would not leave shotgun shells when they are what you lack");
+   m.b(0xa0ab4,m.b(0xa0ab4)&~(8|16|32|64));require(scene.eliteSupply().kind==9,code+": with only the pistol, an elite should leave pistol clips");m.b(0xa0ab4,m.b(0xa0ab4)|8|16|32|64);
+   const auto pickupsBefore=scene.pickups.active().size();
+   const unsigned killsBefore=kills(),bit=1u<<(m.b(squad[0]+0x77)-base);scene.enemies->killWithTrap(squad[0]);for(unsigned t=0;t<60&&!(scene.eliteCounted&bit);++t)scene.tick(0,0);
+   if(!(scene.eliteCounted&bit))throw std::runtime_error(code+": a killed elite was not seen dead (health "+std::to_string(m.s(squad[0]+0x58))+", state "+std::to_string(m.b(squad[0]+0x6f))+", kind "+std::to_string(m.b(squad[0]+0x74))+", record "+std::to_string(m.b(squad[0]+0x77))+", base "+std::to_string(scene.eliteBase)+", squads "+std::to_string(scene.eliteSquads)+", elites "+std::to_string(scene.enemies->elites.size())+", menu "+std::to_string(scene.menu.open)+")");
+   require(scene.pickups.active().size()==pickupsBefore+1,code+": a dead elite left no ammunition");
+   require(kills()==killsBefore&&(scene.eliteCounted&bit),code+": an elite's kill counted ("+std::to_string(kills())+" kills, "+std::to_string(killsBefore)+" before)");
+   scene.tick(0,0);require(kills()==killsBefore&&scene.pickups.active().size()==pickupsBefore+1,code+": an elite's kill came off twice, or it left ammunition twice");
+   require(scene.eliteClock>=30*30&&scene.eliteClock<150*30,code+": the next squad is not due 30-150 seconds later");
+   for(unsigned n=0;n<6;++n){scene.eliteClock=1;scene.eliteTick();}require(scene.eliteSquads==4&&m.w(0x2365f0)==base+8,code+": Many did not stop at four squads ("+std::to_string(scene.eliteSquads)+")");
+   const auto again=layout(code,15|M::RandomElitesMany,99);require(scene.eliteDelay(0)==firstClock,code+": the same seed gave another squad time");
+   {const unsigned quota=scene.eliteQuota;layout(code,15|M::RandomElitesMany,99);require(scene.eliteQuota==quota,code+": the same seed rolled another number of squads");}
+   layout(code,15|M::RandomElitesSome,99);play();scene.eliteQuota=2;for(unsigned n=0;n<4;++n){scene.eliteClock=1;scene.eliteTick();}require(scene.eliteSquads==2,code+": a level's roll of two squads let more come");
+   layout(code,15,99);play();scene.eliteClock=1;scene.eliteTick();require(!scene.eliteSquads&&scene.mem().w(0x2365f0)==base,code+": Elite squads: Off still sent a squad");}
+  {std::array<unsigned,5> some{},many{};for(std::uint32_t seed=1;seed<=400;++seed){scene.randomised=true;scene.randomSeed=seed;scene.randomShuffle=15|M::RandomElitesSome;++some[scene.eliteRoll()];scene.randomShuffle=15|M::RandomElitesMany;++many[scene.eliteRoll()];}
+   require(some[2]+some[3]+some[4]+many[2]+many[3]+many[4]==0,"A level rolled more than one squad");require(some[1]>=8&&some[1]<=35,"Some's chance is not about 5%");require(many[1]>=40&&many[1]<=85,"Many's chance is not about 15%");
+   scene.randomShuffle=15;require(!scene.eliteRoll(),"Elite squads: Off rolled a squad");
+   {scene.randomShuffle=15|M::RandomElitesMany;const auto keepCode=scene.mission.sourceCode;unsigned mixed=0;for(std::uint32_t seed=1;seed<=20;++seed){scene.randomSeed=seed;unsigned yes=0;
+     for(const char* c:{"111","112","113","121","122","131","132","141","142","151","152","154","161","171","172"}){scene.mission.sourceCode=c;yes+=scene.eliteRoll();}mixed+=yes>0&&yes<15;}
+    scene.mission.sourceCode=keepCode;require(mixed>=5,"Seeds roll the same for every level, not afresh each level");}
+   log<<"Elite rolls over 400 seeds on "<<scene.mission.sourceCode<<": a squad with Some "<<some[1]<<", with Many "<<many[1]<<"\n";}
+  log<<"Elite squads: four levels, squads"<<where<<"\n";scene.menu.godMode=false;}
+ scene.randomised=true;scene.randomShuffle=15&~M::RandomOrder;scene.randomSeed=5;require(scene.campaignOrder().empty(),"Level order: Original still shuffled the order");
+ scene.menu.startLevel=0;scene.menu.randomShuffle=15&~M::RandomOrder;scene.menu.randomSeedChoice=777;scene.menu.startRandomised=true;menuCommand(nullptr,ExplorerMenu::Start);
+ require(scene.randomised&&scene.randomSeed==777&&scene.randomShuffle==(15&~M::RandomOrder)&&scene.mission.index==0,"A typed seed, or Level order: Original, was not used");
+ const auto first=layout("154",scene.randomShuffle,777);scene.menu.startRandomised=true;menuCommand(nullptr,ExplorerMenu::Start);require(scene.randomSeed==777,"A typed seed changed between games");
+ require(layout("154",scene.randomShuffle,777).enemies==first.enemies,"The same typed seed gave another layout");
+ scene.menu.randomShuffle=15;scene.menu.randomSeedChoice=0;scene.menu.startRandomised=true;menuCommand(nullptr,ExplorerMenu::Start);require(scene.randomSeed&&scene.randomSeed!=777,"Seed: Random kept the typed seed");
+ const auto dir=scene.root/"decompilation/reports/random_settings";fs::create_directories(dir);const std::string zeros="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 \n";
+ std::ofstream(dir/"five.sav")<<"TRILOGY_NATIVE_PROGRESS 2 112 1 0 0\n"<<zeros<<"randomised 9\nstart 0\nshuffle 5\n";std::ofstream(dir/"old.sav")<<"TRILOGY_NATIVE_PROGRESS 2 112 1 0 0\n"<<zeros<<"randomised 9\nstart 0\n";
+ const auto five=explorerReadCheckpoint(dir/"five.sav"),old=explorerReadCheckpoint(dir/"old.sav");require(five&&five->shuffle==5&&old&&old->shuffle==15,"Campaign saves lost what was shuffled, or a v0.9.8 save lost everything");fs::remove_all(dir);
+ const bool keepAnywhere=scene.menu.saveAnywhere;scene.menu.saveAnywhere=true;scene.checkpointDirectory=scene.root/"decompilation/reports/random_settings_states";fs::create_directories(scene.checkpointDirectory);
+ layout("111",M::RandomItems|M::RandomWeapons|M::RandomElitesSome,2468);scene.menu.open=false;scene.mission.briefing=false;scene.player.health=100;for(unsigned i=0;i<5;++i)scene.tick(0,0);scene.eliteQuota=2;scene.eliteClock=1;scene.tick(0,0);
+ require(scene.eliteSquads==1,"No squad came before the save state");const auto savedBase=scene.eliteBase,savedClock=scene.eliteClock;scene.saveState(0);
+ scene.randomShuffle=15;scene.randomSeed=0;scene.loadState(0);require(scene.randomShuffle==(M::RandomItems|M::RandomWeapons|M::RandomElitesSome)&&scene.randomSeed==2468,"A save state lost what was shuffled");
+ require(scene.eliteSquads==1&&scene.eliteBase==savedBase&&scene.eliteClock==savedClock&&scene.eliteQuota==2&&scene.mem().w(0x2365f0)==savedBase+2&&scene.mem().d(0x2365d4)==Scene::EliteTable,"A save state lost its Elite squad");
+ scene.menu.open=false;scene.mission.briefing=false;scene.eliteTick();require(scene.enemies->elites.size()==2,"A loaded Elite squad is not drawn as elites");
+ fs::remove_all(scene.checkpointDirectory);scene.checkpointDirectory.clear();scene.randomised=false;scene.randomSeed=0;scene.randomShuffle=15;scene.menu.saveAnywhere=keepAnywhere;
+ scene.menu.randomShuffle=keepShuffle;scene.menu.randomSeedChoice=keepSeed;log<<"menu, typed seeds, Level order: Original, campaign saves and save states: fine\n";
+}
+void queenRoomAudit(){   /* dev: --queen-room-audit. The Queen's own record and stats in her lairs, and per level the connected areas tall
+                             enough for a full Queen (3072 headroom) or a Praetorian, and the ordinary enemies standing in them */
+ std::ofstream f(scene.root/"decompilation/reports/queen-rooms.txt");scene.randomised=false;
+ for(auto path:std::vector<fs::path>(scene.physicalLevels)){const auto stem=path.stem().string();if(stem.size()!=7||stem.substr(4)!="LEV")continue;
+  scene.level=path;scene.isolationStage=0;scene.load();auto m=scene.mem();
+  for(auto e:scene.enemies->active())if(m.b(e+0x74)==7){f<<stem<<" QUEEN entity scale "<<m.w(e+0xb4)<<" health "<<m.s(e+0x58)<<" link "<<unsigned(m.b(e+0x72))<<" height "<<m.s(e+10)<<" record";
+   const unsigned r=m.d(0xa0c48)+m.b(e+0x77)*20;for(unsigned j=0;j<20;++j)f<<" "<<unsigned(m.b(r+j));f<<"\n";}
+  const unsigned width=m.w(0xa0c30),height=m.w(0xa0c32),grid=m.d(0xa0c40);
+  LevelGrid level{std::uint16_t(width),std::uint16_t(height),std::span<LevelCell>(reinterpret_cast<LevelCell*>(m.bytes.data()+grid),size_t(width)*height)};
+  f<<stem;
+  for(int need:{3072,2304}){std::vector<int> region(size_t(width)*height,-1);std::vector<unsigned> sizes;
+   auto tall=[&](unsigned x,unsigned z){const unsigned cell=grid+(z*width+x)*16,attr=m.b(cell+10);if(attr>=20&&attr<45)return false;const unsigned gx=x*512+256,gz=z*512+256;return ceilingHeight(level,gx,gz)-floorHeight(level,gx,gz)>=need;};
+   for(unsigned z=0;z<height;++z)for(unsigned x=0;x<width;++x){if(region[z*width+x]>=0||!tall(x,z))continue;const int id=int(sizes.size());std::vector<unsigned> q{z*width+x};region[q[0]]=id;
+    for(size_t h=0;h<q.size();++h){const unsigned cx=q[h]%width,cz=q[h]/width;for(auto [dx,dz]:{std::pair{1,0},{-1,0},{0,1},{0,-1}}){const int nx=int(cx)+dx,nz=int(cz)+dz;if(nx<0||nz<0||nx>=int(width)||nz>=int(height))continue;const unsigned n=unsigned(nz)*width+unsigned(nx);if(region[n]<0&&tall(nx,nz)){region[n]=id;q.push_back(n);}}}
+    sizes.push_back(unsigned(q.size()));}
+   unsigned best=0,hosts=0,bestHost=0;for(auto v:sizes)best=std::max(best,v);
+   for(unsigned i=0;i<m.w(0xa0c1a);++i){const unsigned r=m.d(0xa0c48)+i*20,k=m.b(r);if(!(k>=2&&k<=6)&&!(k>=11&&k<=14))continue;if(m.b(r+7)!=m.b(r+8))continue;const int id=region[m.b(r+2)*width+m.b(r+1)];if(id>=0){++hosts;bestHost=std::max(bestHost,sizes[id]);}}
+   f<<"  h"<<need<<": biggest "<<best<<" cells, host enemies "<<hosts<<" (best host area "<<bestHost<<")";}
+  f<<"\n";}
+}
 void minimapSelfTest(){   /* Modern Enhancements > HUD > Minimap: off by default; on, a framed square top-left with the player's arrow at its centre,
                              mist without the Auto Mapper, the level with it, and pickup messages moved below it */
-    {ExplorerMenu menu;if(menu.minimap)throw std::runtime_error("Minimap is not off by default");menu.page="modern-hud";const auto rows=menu.labels();auto at=std::find(rows.begin(),rows.end(),L"Minimap: Off");if(at==rows.end())throw std::runtime_error("Minimap row missing from Modern Enhancements > HUD");menu.selection=unsigned(at-rows.begin());menu.key(VK_RETURN);if(!menu.minimap||menu.labels()[menu.selection]!=L"Minimap: On")throw std::runtime_error("Minimap did not switch on");}
+    {ExplorerMenu menu;if(menu.minimap)throw std::runtime_error("Minimap is not off by default");menu.page="modern-hud";const auto rows=menu.labels();auto at=std::find(rows.begin(),rows.end(),L"Minimap: Off");if(at==rows.end())throw std::runtime_error("Minimap row missing from Modern Enhancements > HUD");menu.selection=unsigned(at-rows.begin());menu.key(VK_RETURN);if(!menu.minimap||menu.labels()[menu.selection]!=L"Minimap: On")throw std::runtime_error("Minimap did not switch on");
+     /* a Deathmatch locks Modern Enhancements (but the field of view) and sway/bob to the playtest's settings; the player's own come back (the user, 2026-12-18) */
+     menu.minimap=false;menu.sway=menu.headBob=false;menu.drawDistance=0;menu.crosshair=0;menu.fov=70;menu.hdTextures=true;menu.lockPvp(true);
+     if(menu.hdTextures||!menu.minimap||!menu.sway||!menu.headBob||menu.drawDistance!=3||menu.crosshair!=2||!menu.reloadKeepsRounds||!menu.bulletRangeMatchesDraw||menu.fov!=70)throw std::runtime_error("A Deathmatch did not apply the locked settings");
+     menu.key(VK_RETURN);if(!menu.minimap)throw std::runtime_error("The minimap could be changed in a Deathmatch");
+     menu.page="display";menu.selection=8;menu.key(VK_RIGHT);if(menu.fov!=75)throw std::runtime_error("The field of view could not be changed in a Deathmatch");menu.page="modern-visuals";
+     {const auto rows=menu.labels();const auto hd=std::find(rows.begin(),rows.end(),L"HD textures: Off");if(hd==rows.end())throw std::runtime_error("HD textures row missing");menu.selection=unsigned(hd-rows.begin());menu.key(VK_RETURN);if(menu.hdTextures)throw std::runtime_error("HD textures could be switched on in a Deathmatch");}
+     menu.lockPvp(false);if(!menu.hdTextures||menu.minimap||menu.sway||menu.headBob||menu.drawDistance!=0||menu.crosshair!=0||menu.fov!=75)throw std::runtime_error("The player's own settings did not come back after a Deathmatch");}
     scene.level=scene.root/"GameData/PS1/CD/SECT11/L111LEV.MAP";scene.load();scene.menu.open=false;scene.mission.briefing=false;scene.menu.hasGame=true;scene.menu.mapAlways=false;auto m=scene.mem();
     const int W=1280,H=720;const double s=H/240.;std::vector<unsigned> buffer(size_t(W)*H);
     auto render=[&]{std::fill(buffer.begin(),buffer.end(),0u);scene.minimapRefresh=0;return scene.drawMinimap(buffer.data(),W,H,s,scene.player.position);};
@@ -4818,6 +5902,29 @@ void acidProbe(){   /* developer probe for issue 67: --acid-probe <replay>: heal
         std::ostringstream s;s<<"cell "<<gx<<","<<gz<<" terrain "<<int(m.b(cell+10))<<" health "<<m.s(0xa0ab8)<<" armour "<<m.s(0xa0aba)<<" boots "<<m.s(0xa0abc)<<" cooldown "<<m.s(0xa0b30)<<" gates "<<scene.player.terrainGate<<","<<scene.player.damageGate;
         if(s.str()!=last){log<<"f"<<n<<" pos "<<m.s(0xa0a48)<<","<<m.s(0xa0a4c)<<" "<<s.str()<<"\n";last=s.str();}}
      log<<"played "<<n<<" frames\n";}
+    catch(const std::exception& e){log<<"failed: "<<e.what()<<"\n";}
+}
+void pvpProbe(){   /* developer probe for the 2026-12-17 playtest: --pvp-probe <replay>: each hit on the recording player (and on player 2), the round's kind and how far it flew */
+    std::wstring line=GetCommandLineW();auto at=line.find(L"--pvp-probe")+11;std::wstring file=line.substr(at);while(!file.empty()&&(file.back()==L' '||file.back()==L'"'))file.pop_back();while(!file.empty()&&(file.front()==L' '||file.front()==L'"'))file.erase(0,1);
+    std::ofstream log(scene.root/"decompilation/reports/pvp-probe.txt",std::ios::app);log<<"== "<<explorer_service::utf8(file)<<"\n";
+    struct Round{int x0,y0,z0,x,y,z;unsigned kind,born;};
+    try{scene.watchReplay(file);unsigned n=0;int lastHealth=-1,lastArmour=-1;unsigned lastTwo=999;std::map<unsigned,Round> rounds,previous;
+        log<<"level "<<scene.level.filename().string()<<" local "<<scene.coopLocal<<" "<<explorer_service::utf8(scene.menu.message)<<"\n";
+        auto culprit=[&](const std::array<short,3>& v,const char* who,int amount,unsigned held){   /* the nearest round last tick to the victim */
+            const Round* best=nullptr;double bestD=2500;for(auto& [p,r]:previous){if(r.kind>4&&r.kind!=11&&r.kind!=12&&r.kind!=13&&r.kind!=19)continue;const double d=std::hypot(double(r.x-v[0]),double(r.z-v[2]));if(d<bestD){bestD=d;best=&r;}}
+            log<<"f"<<n<<" "<<n/60<<":"<<std::setw(2)<<std::setfill('0')<<n/30%60<<std::setfill(' ')<<" "<<who<<" -"<<amount;
+            if(best)log<<" kind "<<best->kind<<" range "<<int(std::hypot(double(v[0]-best->x0),double(v[2]-best->z0)))<<" flew "<<n-best->born<<" ticks";else log<<" (no round near: blast, flame or melee)";
+            log<<" held "<<held<<"\n";};
+        while(scene.replaying&&scene.replayFrame()){++n;auto m=scene.mem();
+            std::map<unsigned,Round> now;for(auto p=m.d(0x236300);p;p=m.d(p+36)){const unsigned pos=m.d(p);const int x=m.s(pos),y=m.s(pos+2),z=m.s(pos+4);const unsigned kind=m.b(p+30);
+                if(auto it=rounds.find(p);it!=rounds.end()&&it->second.kind==kind){Round r=it->second;r.x=x;r.y=y;r.z=z;now[p]=r;}else now[p]={x,y,z,x,y,z,kind,n};}
+            const int health=m.s(0xa0ab8),armour=m.s(0xa0aba);const unsigned held=scene.hud.networkState().selected;
+            if(lastHealth>=0&&health+armour<lastHealth+lastArmour&&health>0||lastHealth>0&&health==0)culprit(scene.player.position,"you",lastHealth+lastArmour-health-armour,held);
+            if(lastHealth>=0&&health>lastHealth+5)log<<"f"<<n<<" you respawn/heal "<<lastHealth<<"->"<<health<<"\n";
+            const auto& two=scene.coopMarines[1];if(lastTwo!=999&&two.health<lastTwo)culprit(two.position,"p2",int(lastTwo-two.health),held);lastTwo=two.health;
+            lastHealth=health;lastArmour=armour;previous=rounds=now;
+        }
+        log<<"played "<<n<<" frames ("<<n/30<<" s)\n";}
     catch(const std::exception& e){log<<"failed: "<<e.what()<<"\n";}
 }
 void coopProbe(){
@@ -5026,6 +6133,49 @@ void ventSelfTest(){
  require(at(-9728,12288)>=225&&at(-9728,12288)<=255&&at(-11264,12288)>=250&&at(-11264,12288)<=275&&at(-9728,9728)>=250&&at(-9728,9728)<=275,"1.2's vents do not wake where the PlayStation's did on the recorded walk");
  require(at(-11264,7168)==-1&&at(-9728,512)==-1,"1.2's far vents woke early");
 }
+// Effects against the PlayStation (DuckStation, 2026-12-18, L111/L112): casings (0x80025280), drop splashes (0x80024b64),
+// steam (0x80026550) and the one-frame flash (0x8008d560 bit 0x400).
+void effectsSelfTest(){
+ auto require=[](bool v,const std::string& why){if(!v)throw std::runtime_error(why);};std::ofstream log(scene.root/"decompilation/reports/effects-ab.txt");
+ scene.level=scene.root/"GameData/PS1/CD/SECT11/L111LEV.MAP";scene.load();auto m=scene.mem();scene.menu.open=false;scene.mission.briefing=false;scene.arriveTicks=0;
+ for(unsigned w=0;w<5;++w)trilogy::original::awardPickup(m,w,99,9);
+ auto& e=*scene.enemies;e.casings.clear();resetProjectilePool(m);
+ const auto at=scene.player.position;
+ require(e.fireWeapon(at,0,0,0,0)&&e.casings.size()==1&&!e.casings[0].shell,"The pistol threw no casing");
+ const auto c=e.casings[0];const double up=c.y-at[1],ahead=std::hypot(c.x-at[0],c.z-at[2]);
+ log<<"pistol casing "<<up<<" up, "<<ahead<<" out, velocity "<<c.vx<<","<<c.vy<<","<<c.vz<<"\n";
+ require(up>380&&up<620&&ahead>560&&ahead<720,"The casing did not start in front of the eye");
+ require(c.vy==48&&std::hypot(c.vx,c.vz)>=7&&std::hypot(c.vx,c.vz)<=10,"The casing's throw is not the PlayStation's (up 48, out 8)");
+ e.tickEffects();require(e.casings[0].y==c.y+48&&e.casings[0].vy==42&&e.casings[0].ax==((c.ax+64)&4095)&&e.casings[0].ay==((c.ay+96)&4095),"The casing did not move, fall and spin as the original");
+ for(unsigned t=0;t<31;++t)e.tickEffects();require(e.casings.empty(),"A casing outlived its 32 ticks");
+ require(e.fireWeapon(at,0,0,1,0)&&e.casings.size()==1&&e.casings[0].shell,"The shotgun threw no shell");e.casings.clear();
+ for(unsigned weapon:{2u,3u}){resetProjectilePool(m);e.fireWeapon(at,0,0,weapon,0);require(e.casings.empty(),"The pulse rifle or smartgun threw a casing");}
+ resetProjectilePool(m);auto p=acquireProjectile(m);require(p!=0,"No pool record for the drop");auto pos=m.d(p),vel=m.d(p+4);
+ m.w(pos,at[0]);m.w(pos+2,at[1]+300);m.w(pos+4,at[2]);m.w(vel,0);m.w(vel+2,0);m.w(vel+4,0);m.b(p+28,200);m.b(p+30,8);activateProjectile(m,p);e.splashes.clear();   /* blood: acid at the player would burn them instead */
+ unsigned ticks=0;while(e.splashes.empty()&&ticks<200){e.tickProjectiles();++ticks;}
+ require(e.splashes.size()==1&&e.splashes[0].kind==8,"A blood drop landed without a splash");log<<"blood drop splashed after "<<ticks<<" ticks\n";
+ for(unsigned t=0;t<16;++t)e.tickEffects();require(e.splashes.empty(),"A splash outlived its 16 ticks");
+ scene.worldFlash=0;scene.flashDestroyed=scene.objects.destroyed;scene.hud.select(0);scene.hud.syncAmmo();scene.firing=true;scene.tick(0,0);scene.firing=false;
+ require(scene.worldFlash==1,"A shot did not flash the level");scene.tick(0,0);require(scene.worldFlash==0,"The flash lasted more than a tick");
+ log<<"flash on a shot for one tick\n";
+}
+// Development: pictures of the effects for comparing with the DuckStation videos (decompilation/reports/effects-*.bmp).
+void effectsShots(){
+ auto face=[&](double x,double z){int best=0;double score=1e18;for(int y=0;y<4096;y+=8){auto c=cameraPoint({x,0,z},scene.player.position,y);if(c.z>0&&std::abs(c.x)/c.z<score){score=std::abs(c.x)/c.z;best=y;}}scene.yaw=best;};
+ scene.level=scene.root/"GameData/PS1/CD/SECT11/L111LEV.MAP";scene.load();auto m=scene.mem();scene.menu.open=false;scene.mission.briefing=false;scene.arriveTicks=0;scene.interpolate=false;scene.menu.fov=70;
+ for(unsigned w=0;w<5;++w)trilogy::original::awardPickup(m,w,99,9);
+ preview(scene.root/"decompilation/reports/effects-flash-off.bmp");scene.worldFlash=1;preview(scene.root/"decompilation/reports/effects-flash-on.bmp");scene.worldFlash=0;
+ auto& e=*scene.enemies;for(unsigned n=0;n<3;++n){e.fireWeapon(scene.player.position,scene.yaw,0,0,0);e.tickEffects();e.tickEffects();}e.fireWeapon(scene.player.position,scene.yaw,0,1,0);e.tickEffects();
+ preview(scene.root/"decompilation/reports/effects-casings.bmp");e.casings.clear();
+ scene.level=scene.root/"GameData/PS1/CD/SECT11/L112LEV.MAP";scene.load();m=scene.mem();scene.menu.open=false;scene.mission.briefing=false;scene.arriveTicks=0;scene.interpolate=false;
+ scene.player.position[0]=-9886;scene.player.position[2]=15040;unsigned vent=0;for(unsigned t=0;t<900&&!vent;++t){scene.tick(0,0);scene.player.position[0]=-9886;scene.player.position[2]=15040;for(auto q=m.d(0x236300);q;q=m.d(q+36))if(m.b(q+30)==14&&m.b(q+28)==20){vent=q;break;}}
+ if(!vent)throw std::runtime_error("No steam on 1.2");
+ auto pos=m.d(vent),vel=m.d(vent+4);const double vx=m.s(vel),vz=m.s(vel+4),len=std::max(1.,std::hypot(vx,vz)),sx=m.s(pos)-vx/len*12*60,sz=m.s(pos+4)-vz/len*12*60;
+ scene.player.position[0]=short(sx+vx/len*2200+vz/len*700);scene.player.position[2]=short(sz+vz/len*2200-vx/len*700);face(sx+vx/len*900,sz+vz/len*900);
+ for(unsigned n=0;n<3;++n){preview(scene.root/("decompilation/reports/effects-steam-"+std::to_string(n)+".bmp"));scene.tick(0,0);}
+ {auto& f=*scene.enemies;const double a=scene.yaw*2*Pi/4096;Point probe{};double best=1e9;for(int d=0;d<4096;d+=32){Point t{scene.player.position[0]+std::sin(d*2*Pi/4096)*2400,0,scene.player.position[2]+std::cos(d*2*Pi/4096)*2400};auto q=cameraPoint(t,scene.player.position,scene.yaw);if(q.z>0&&std::abs(q.x/q.z-.3)<best){best=std::abs(q.x/q.z-.3);probe=t;}}(void)a;
+  for(unsigned age:{2u,6u,10u,14u}){f.splashes.clear();f.splashes.push_back({int(probe.x),scene.player.position[1],int(probe.z),9,age});preview(scene.root/("decompilation/reports/effects-splash-"+std::to_string(age)+".bmp"));}f.splashes.clear();}
+}
 void slopeSelfTest(){
  auto require=[](bool v,const std::string& why){if(!v)throw std::runtime_error(why);};std::ofstream log(scene.root/"decompilation/reports/slope-ab.txt");
  scene.level=scene.root/"GameData/PS1/CD/SECT31/L331LEV.MAP";scene.load();auto m=scene.mem();scene.menu.open=false;scene.mission.briefing=false;scene.mission.remaining=0;
@@ -5097,6 +6247,59 @@ void glassSelfTest(unsigned backend){
  if(backend<3){WNDCLASSW wc{};wc.lpfnWndProc=DefWindowProcW;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"TrilogyGlassCheck";RegisterClassW(&wc);RECT r{0,0,1100,700};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);auto window=CreateWindowW(wc.lpszClassName,L"Glass check",WS_OVERLAPPEDWINDOW,0,0,r.right-r.left,r.bottom-r.top,nullptr,nullptr,wc.hInstance,nullptr);auto gpu=std::make_unique<ExplorerGpu>();require(gpu->initialize(window,scene.root,backend,false),"Glass GPU backend unavailable");for(unsigned i=0;i<4;++i){auto dc=gpu->begin(1100,700);scene.draw(dc,1100,700,gpu.get());if(i==2)gpu->screenshot(image);gpu->finish(false);}gpu.reset();DestroyWindow(window);}else preview(image);
  auto bmp=read(image);unsigned offset=54+(350*1100+550)*4;unsigned b=bmp.at(offset),g=bmp.at(offset+1),r=bmp.at(offset+2);require(r>110&&r<145&&g>=12&&g<=20&&b>80&&b<110,"Tinted glass did not blend foreground and background at half strength");
  scene.level=scene.root/"GameData/PS1/CD/SECT21/L212LEV.MAP";scene.load(true);scene.menu.open=false;scene.mission.briefing=false;unsigned panes=0;for(auto& f:scene.faces)if(f.flags==30||f.flags==32||f.flags==34)++panes;require(panes>100,"Section 2 glass flags were not recognized");if(backend==3){auto object=0x320000+65*40;scene.player.position={short(m.s(object)+1600),short(m.s(object+2)),short(m.s(object+4)+1024)};scene.yaw=1024;scene.pitch=0;preview(scene.root/"decompilation/reports/section2-glass-preview.bmp");}std::ofstream(scene.root/("decompilation/reports/glass_"+std::to_string(backend)+"_checks.json"))<<"{\"status\":\"passed\",\"glass_faces\":"<<panes<<",\"foreground_red\":"<<r<<",\"tint_green\":"<<g<<",\"tint_blue\":"<<b<<"}";
+}
+// Issue 74: Graphics > Render resolution (full, 1/2, 1/3, 1/4, 1/6 or the original 240 lines), Integer scaling and PS1 wobble, on one
+// renderer (0 DirectX 11, 1 DirectX 12, 2 Vulkan, 3 Software). Pictures in decompilation/reports/retro-<renderer>-*.bmp.
+void retroSelfTest(unsigned backend){
+ auto require=[](bool v,const std::string& why){if(!v)throw std::runtime_error(why);};const auto tag=std::to_string(backend);std::ofstream log(scene.root/("decompilation/reports/retro-"+tag+".txt"));
+ {auto f=explorerIntegerFrame({0,0,1920,1080});require(f.height==960&&f.width==1708&&f.x==106&&f.y==60,"Integer scaling at 1080p is not 4x 427x240");f=explorerIntegerFrame({0,0,2560,1440});require(f.height==1440&&f.width==2556&&f.x==2&&f.y==0,"Integer scaling at 1440p is not 6x 426x240 with 2-pixel bars");f=explorerDivisorFrame({0,0,2560,1440},6);require(f.width==2556&&f.height==1440&&f.x==2,"1/6 at 1440p is not 426x240 enlarged 6x");f=explorerDivisorFrame({0,0,2560,1440},4);require(f.width==2560&&f.height==1440,"1/4 at 1440p trimmed a picture that divides evenly");f=explorerDivisorFrame({0,0,1100,700},3);require(f.width==1098&&f.height==699&&f.x==1&&f.y==0,"1/3 did not trim to a multiple of 3");f=explorerIntegerFrame({0,0,1100,700});require(f.height==480&&f.width==754,"Integer scaling at 700 lines is not 2x");f=explorerIntegerFrame({0,0,320,200});require(f.width==320&&f.height==200,"A picture under 240 lines was changed");}
+ {auto fixture=scene.root/"decompilation/reports/retro_settings_fixture";std::error_code e;fs::remove_all(fixture,e);ExplorerMenu menu;menu.load(scene.root,fixture);menu.open=true;menu.page="graphics";auto rows=menu.labels();
+  auto row=[&](std::wstring_view start){for(unsigned i=0;i<rows.size();++i)if(rows[i].starts_with(start))return int(i);return -1;};
+  const int resolution=row(L"Render resolution: "),integer=row(L"Integer scaling: "),wobble=row(L"PS1 wobble: ");require(resolution>=0&&integer>=0&&wobble>=0,"Graphics has no retro rows");require(rows[unsigned(resolution)]==L"Render resolution: Full","Render resolution does not start at Full");
+  menu.selection=unsigned(resolution);for(unsigned i=0;i<5;++i)menu.key(VK_RIGHT);require(menu.retroResolution==ExplorerMenu::RetroOriginal&&menu.labels()[unsigned(resolution)]==L"Render resolution: Original (240 lines)","Render resolution did not reach Original");menu.key(VK_RIGHT);require(menu.retroResolution==0,"Render resolution did not wrap");menu.key(VK_LEFT);
+  menu.selection=unsigned(integer);menu.key(VK_RETURN);menu.selection=unsigned(wobble);menu.key(VK_RETURN);require(menu.integerScaling&&menu.ps1Wobble,"Integer scaling or PS1 wobble did not switch on");
+  {const int dither=row(L"PS1 dithering: ");require(dither>=0&&rows[unsigned(dither)]==L"PS1 dithering: Off","Graphics has no PS1 dithering row, off");menu.selection=unsigned(dither);menu.key(VK_RETURN);require(menu.ps1Dither&&menu.labels()[unsigned(dither)]==L"PS1 dithering: On","PS1 dithering did not switch on");}
+  {const int lines=row(L"Scanlines: "),strength=row(L"Scanline strength: ");require(lines>=0&&strength>=0&&rows[unsigned(lines)]==L"Scanlines: Off"&&rows[unsigned(strength)]==L"Scanline strength: 50%","Graphics has no Scanlines rows, off at 50%");
+   menu.selection=unsigned(lines);menu.key(VK_RETURN);menu.selection=unsigned(strength);menu.key(VK_RIGHT);menu.key(VK_RIGHT);require(menu.scanlines&&menu.scanlineStrength==70,"Scanlines did not switch on or step up");
+   for(unsigned i=0;i<3;++i)menu.key(VK_RIGHT);require(menu.scanlineStrength==100,"Scanline strength did not reach 100%");menu.key(VK_RIGHT);require(menu.scanlineStrength==10,"Scanline strength did not go round to 10%");menu.key(VK_LEFT);menu.key(VK_LEFT);menu.key(VK_RIGHT);require(menu.scanlineStrength==100&&menu.labels()[unsigned(strength)]==L"Scanline strength: 100%","Scanline strength did not step down");menu.key(VK_LEFT);menu.key(VK_LEFT);menu.key(VK_LEFT);}
+  ExplorerMenu again;again.load(scene.root,fixture);require(again.retroResolution==ExplorerMenu::RetroOriginal&&again.integerScaling&&again.ps1Wobble&&again.ps1Dither&&again.scanlines&&again.scanlineStrength==70,"The retro settings were not kept");fs::remove_all(fixture,e);}
+ scene.level=scene.root/"GameData/PS1/CD/SECT11/L112LEV.MAP";scene.load();scene.menu.open=false;scene.mission.briefing=false;scene.arriveTicks=0;scene.interpolate=false;scene.menu.fov=70;scene.menu.renderQuality=true;scene.menu.crtFilter=0;scene.player.position[0]=-9886;scene.player.position[2]=15040;scene.yaw=3072;   /* 1.2's big room: far walls, floor and ceiling */
+ auto pixels=[&](const fs::path& image){auto b=read(image);require(b.size()>=54+1100*700*4,"Picture too small: "+image.string());return b;};
+ auto sameRows=[&](const std::vector<unsigned char>& b){unsigned same=0,all=0;for(unsigned y=150;y<450;++y){++all;if(std::equal(b.begin()+54+(y*1100+100)*4,b.begin()+54+(y*1100+450)*4,b.begin()+54+((y+1)*1100+100)*4))++same;}return double(same)/all;};
+ auto px=[&](const std::vector<unsigned char>& b,unsigned x,unsigned y){const auto o=54+(y*1100+x)*4;return unsigned(b[o])|unsigned(b[o+1])<<8|unsigned(b[o+2])<<16;};
+ std::map<std::string,std::vector<unsigned char>> shots;HWND window=nullptr;std::unique_ptr<ExplorerGpu> gpu;
+ if(backend<3){WNDCLASSW wc{};wc.lpfnWndProc=DefWindowProcW;wc.hInstance=GetModuleHandleW(nullptr);wc.lpszClassName=L"TrilogyRetroCheck";RegisterClassW(&wc);RECT r{0,0,1100,700};AdjustWindowRect(&r,WS_OVERLAPPEDWINDOW,FALSE);window=CreateWindowW(wc.lpszClassName,L"Retro check",WS_OVERLAPPEDWINDOW,0,0,r.right-r.left,r.bottom-r.top,nullptr,nullptr,wc.hInstance,nullptr);gpu=std::make_unique<ExplorerGpu>();require(gpu->initialize(window,scene.root,backend,false),"Retro GPU backend unavailable");}
+ auto shot=[&](const std::string& name,unsigned resolution,bool integer,bool wobble){scene.menu.retroResolution=resolution;scene.menu.integerScaling=integer;scene.menu.ps1Wobble=wobble;auto image=scene.root/("decompilation/reports/retro-"+tag+"-"+name+".bmp");
+  if(backend<3){
+   gpu->setRetro(ExplorerMenu::retroDivisor(resolution),resolution==ExplorerMenu::RetroOriginal,wobble,integer);gpu->setDither(scene.menu.ps1Dither);std::array<unsigned,2> world{};for(unsigned i=0;i<4;++i){auto dc=gpu->begin(1100,700);scene.draw(dc,1100,700,gpu.get());world=gpu->worldSize();if(i==2)gpu->screenshot(image);gpu->finish(false);}
+   const unsigned divisor=ExplorerMenu::retroDivisor(resolution);const std::array<unsigned,2> want=resolution==ExplorerMenu::RetroOriginal?std::array<unsigned,2>{377,240}:std::array<unsigned,2>{1100/divisor,700/divisor};
+   log<<name<<": world "<<world[0]<<"x"<<world[1]<<"\n";require(world==want,"The GPU world target is not the chosen render resolution ("+name+")");}
+  else preview(image);
+  shots[name]=pixels(image);log<<name<<": "<<int(sameRows(shots[name])*100)<<"% of rows repeat the one below\n";};
+ shot("full",0,false,false);shot("half",1,false,false);shot("quarter",3,false,false);shot("sixth",4,false,false);shot("original",5,false,false);shot("integer",5,true,false);shot("wobble",0,false,true);shot("original-wobble",5,false,true);
+ const double full=sameRows(shots["full"]);require(full<.5,"The full-resolution world already repeats most of its rows");
+ require(sameRows(shots["half"])>full+.2&&sameRows(shots["quarter"])>full+.4&&sameRows(shots["original"])>full+.3,"A lower render resolution did not enlarge the world's pixels");
+ if(backend<3)require(px(shots["integer"],10,350)==0&&px(shots["integer"],550,50)==0&&px(shots["original"],10,350)!=0,"Integer scaling did not frame a whole-number picture in black");   /* software pictures skip the window's framing */
+ require(shots["wobble"]!=shots["full"],"PS1 wobble changed nothing");
+ {   /* Scanlines (OSSC-style): at 1440 lines each of the 240 is 6 rows, the lower 3 darkened by the strength; with the CRT filter, both */
+  auto mask=explorerFrameMask(8,1440,false,100);require(mask[0]==0xffffffffu&&mask[2*8]==0xffffffffu&&(mask[3*8]&0xffffff)==0&&(mask[5*8]&0xffffff)==0&&mask[6*8]==0xffffffffu,"Scanlines at 100% are not 3 bright rows and 3 black in 6");
+  mask=explorerFrameMask(8,1440,false,50);require((mask[4*8]&255)==127&&mask[1*8]==0xffffffffu,"Scanlines at 50% do not halve the dark rows");
+  const auto crt=explorerCrtMask(8,1440),both=explorerFrameMask(8,1440,true,50);require(both[0]==crt[0]&&(both[4*8]&255)==(crt[4*8]&255)*127/255,"Scanlines do not combine with the CRT filter");
+  {const auto m1080=explorerFrameMask(8,1080,false,100);auto dark=[&](unsigned y){return (m1080[y*8]&0xffffff)==0;};require(!dark(2)&&dark(3)&&dark(4)&&!dark(5)&&!dark(6)&&dark(7)&&dark(8)&&!dark(9),"Scanlines at 1080 are not bands of 5 and 4 on the 240 lines");
+   unsigned darkRows=0;for(unsigned y=0;y<1080;++y)darkRows+=dark(y);require(darkRows==480,"Scanlines at 1080 do not darken two rows of each line");}
+  {const auto framed=explorerFrameMask(8,1080,false,100,60,960);require(framed[59*8]==0xffffffffu&&framed[(60+1)*8]==0xffffffffu&&(framed[(60+2)*8]&0xffffff)==0&&(framed[(60+3)*8]&0xffffff)==0&&framed[(60+4)*8]==0xffffffffu,"Scanlines do not follow integer scaling's 4x picture");}
+  if(backend<3){scene.menu.scanlines=true;scene.menu.scanlineStrength=50;shot("scanlines",5,false,false);scene.menu.scanlines=false;   /* 700 lines: the 240 lines' bands, 3 and 2 rows, their lower rows dark */
+   auto rowLight=[&](const std::vector<unsigned char>& b,unsigned y){double sum=0;for(unsigned x=100;x<1000;++x){const unsigned c=px(b,x,y);sum+=(c&255)+(c>>8&255)+(c>>16&255);}return sum;};
+   const auto rows700=explorerFrameMask(1,700,false,100);double dim=0,lit=0,dimWas=0,litWas=0;for(unsigned y=120;y<420;++y){const bool d=(rows700[y]&0xffffff)==0;(d?dim:lit)+=rowLight(shots["scanlines"],y);(d?dimWas:litWas)+=rowLight(shots["original"],y);}
+   const double ratio=(dim/dimWas)/(lit/litWas);log<<"scanlines at 50%: dark rows "<<int(ratio*100)<<"% of their light\n";
+   require(ratio>.4&&ratio<.6,"Scanlines at 50% did not halve the lower rows of each line ("+std::to_string(ratio)+")");}}
+ {   /* PS1 dithering: the world's colours cut to 32 levels a channel, through the 4x4 pattern */
+  scene.menu.ps1Dither=true;shot("dither",0,false,false);shot("original-dither",5,false,false);scene.menu.ps1Dither=false;
+  auto fiveBit=[&](const std::vector<unsigned char>& b){unsigned ok=0,all=0;for(unsigned y=120;y<420;y+=3)for(unsigned x=120;x<980;x+=3){const unsigned c=px(b,x,y);for(unsigned k=0;k<3;++k){const int v=int(c>>(8*k)&255),level=int(std::lround(v*31/255.)),back=level*255/31;++all;if(std::abs(back-v)<=1)++ok;}}return double(ok)/all;};
+  log<<"5-bit colour: full "<<int(fiveBit(shots["full"])*100)<<"%, dither "<<int(fiveBit(shots["dither"])*100)<<"%, original-dither "<<int(fiveBit(shots["original-dither"])*100)<<"%\n";
+  require(fiveBit(shots["full"])<.6,"The ordinary world is already in 15-bit colour");
+  require(fiveBit(shots["dither"])>.97&&fiveBit(shots["original-dither"])>.97,"PS1 dithering did not cut the world to 15-bit colour");}
+ scene.menu.retroResolution=0;scene.menu.integerScaling=scene.menu.ps1Wobble=scene.menu.ps1Dither=scene.menu.scanlines=false;gpu.reset();if(window)DestroyWindow(window);
 }
 void section2BarrelSelfTest(){
  std::ofstream log(scene.root/"decompilation/reports/section2-barrel-audit.txt");unsigned checked=0;scene.level=scene.root/"GameData/PS1/CD/SECT21/L211LEV.MAP";scene.load();auto m=scene.mem();auto entries=scene.objects.entries;for(auto i:entries){if(m.b(0x320000+i*40+24)!=23)continue;scene.load();m=scene.mem();auto obj=0x320000+i*40,cell=m.d(obj+20),shot=0x350000u,pos=0x351000u;log<<"object="<<i<<" cell="<<unsigned(m.b(cell+12))<<" index="<<unsigned(m.b(cell+4))<<" floor="<<int(m.b(cell+11))*32<<std::endl;m.d(shot,pos);m.d(shot+12,cell);m.b(shot+30,3);m.w(shot+26,80);m.w(pos,m.w(obj));m.w(pos+2,m.s(obj+2)+256);m.w(pos+4,m.w(obj+4));auto service=[](auto&,auto,auto,auto,auto){return PlayerControlResult{};};auto attr=m.b(cell+10);m.b(shot+30,0);collideProjectileWithMap(m,shot,service);if(m.w(obj+26)!=16)throw std::runtime_error("Pistol changed original barrel immunity");m.b(shot+30,3);if(attr==20){m.w(pos+2,m.s(obj+2)+1024);if(collideProjectileWithMap(m,shot,service)!=0xffffffff||m.w(obj+26)!=16)throw std::runtime_error("Shot above wall-cell barrel damaged it or passed wall");m.w(pos+2,m.s(obj+2)+256);m.d(shot+4,0x351010);for(unsigned a=0;a<3;++a)m.w(0x351010+a*2,0);collideBallisticWithMap(m,shot,service);if(m.s(obj+26)>0)throw std::runtime_error("Grenade missed exposed barrel in wall cell");m.w(obj+26,16);m.b(obj+25,0);m.b(obj+31,0);if(m.b(cell+10)!=20)throw std::runtime_error("Barrel hit removed backing wall");}collideProjectileWithMap(m,shot,[](auto&,auto,auto,auto,auto){return PlayerControlResult{};});resetProjectilePool(m);/* the fake shot above sits in the projectile pool; the barrel's shards draw from it */for(unsigned t=0;t<24;++t)scene.objects.tick();log<<"removed="<<!scene.objects.visible(i)<<" health="<<m.s(obj+26)<<std::endl;if(scene.objects.visible(i))throw std::runtime_error("Section 2 barrel failed direct shot: "+std::to_string(i));++checked;}std::ofstream(scene.root/"decompilation/reports/section2_barrel_checks.json")<<"{\"status\":\"passed\",\"barrels\":"<<checked<<"}";
@@ -5652,6 +6855,11 @@ void saveStateSelfTest(){
     require(scene.player.position==firstPosition,"A loaded state moved differently");
     if(first!=second){std::ofstream d(scene.root/"decompilation/reports/save_state_diff.txt");unsigned count=0;for(size_t i=0;i<firstMemory.size();++i)if(firstMemory[i]!=scene.memory[i]){if(count<400)d<<std::hex<<i<<" "<<unsigned(firstMemory[i])<<" "<<unsigned(scene.memory[i])<<std::dec<<"\n";++count;}d<<"memory bytes differing "<<count<<"\n";const auto blob=scene.stateBlob().data;d<<"blob sizes "<<firstBlob.size()<<" "<<blob.size()<<"\n";unsigned shown=0;for(size_t i=0;i<std::min(blob.size(),firstBlob.size())&&shown<60;++i)if(blob[i]!=firstBlob[i]){d<<"blob @"<<i<<" "<<unsigned(firstBlob[i])<<" "<<unsigned(blob[i])<<"\n";++shown;}}
     require(first==second,"A loaded state played out differently: the save state misses part of the game");
+    {   /* issue 76: a state whose panel list lost 1.1.1's battery terminal (an older version's, or another copy's) still loads it where the map puts it */
+        const auto panels=scene.logic.panels;require(std::any_of(panels.begin(),panels.end(),[](const ExplorerPanel& p){return p.kind==26;}),"1.1.1 has no battery terminal to test with");
+        std::erase_if(scene.logic.panels,[](const ExplorerPanel& p){return p.kind==26;});scene.saveState(1);scene.loadState(1);
+        require(scene.logic.panels.size()==panels.size()&&std::equal(panels.begin(),panels.end(),scene.logic.panels.begin(),[](const ExplorerPanel& a,const ExplorerPanel& b){return a.index==b.index&&a.kind==b.kind&&a.x==b.x&&a.y==b.y&&a.z==b.z&&a.rotation==b.rotation;}),"A save state that lost a panel did not get it back from the map");
+        std::error_code ignored;fs::remove(scene.statePath(1),ignored);}
     // never outside the solo campaign
     unsigned modes=0;
     for(unsigned mode=0;mode<3;++mode){
@@ -5736,7 +6944,8 @@ void autoAimSelfTest(){
  require(m.s(record+0x1a)<before||(m.b(record+0x19)&1),"The auto-aimed shot missed the crate");
  std::ofstream(scene.root/"decompilation/reports/auto_aim_checks.json")<<"{\"status\":\"passed\",\"pitch\":"<<aimed<<",\"crate_health_before\":"<<before<<",\"after\":"<<m.s(record+0x1a)<<"}\n";
 }
-int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int show){bool selfTest=false,photoModeTest=false,enemyTest=false,benchmark=false,allTest=false,audioTest=false,logicTest=false,dayOneTest=false,alarmTest=false,pickupTest=false,weaponTest=false,weaponAudioTest=false,missionObjectTest=false,menuTest=false,endLevelTest=false,ps1Test=false,gpuTest=false,controlsWorldTest=false,environmentTest=false,bulletTrailTest=false,flameTest=false,secretEnemyTest=false,secretEntranceTest=false,allEntranceTest=false,podTest=false,liftTest=false,visibleTest=false,synthTest=false,shardTest=false,doorTest=false,slopeTest=false,ventTest=false,colonistTest=false,soldierTest=false,handlerTest=false,bambiTest=false,queenTest=false,burstTest=false,ownBlastTest=false,wackyTest=false,strafeTest=false,randomiserTest=false,nightmareTest=false,bulletSpeedTest=false,rangeTest=false,thresholdTest=false,passwordTest=false,eggTest=false,lateColonyTest=false;unsigned requestedBackend=99;fs::path replayCheck;try{explorerEnablePerMonitorDpi();wchar_t executable[32768];GetModuleFileNameW(nullptr,executable,32768);scene.root=fs::path(executable).parent_path().parent_path().parent_path().parent_path();{const std::wstring line=GetCommandLineW();bool tool=false;for(auto word:{L"-test",L"audit",L"sweep",L"soak",L"benchmark",L"-check",L"--level",L"--trailer"})tool|=line.find(word)!=std::wstring::npos;if(!tool)ExplorerDiagnostics::start(scene.root,line);if(line.find(L"--simulate-crash")!=std::wstring::npos){ExplorerDiagnostics::note("crash check","Crash report check");volatile int* nowhere=nullptr;*nowhere=1;}if(line.find(L"--simulate-error")!=std::wstring::npos){ExplorerDiagnostics::note("error check","Error log check");ExplorerDiagnostics::error("simulated minor error (the game carried on)");ExplorerDiagnostics::finish(0);return 0;}if(line.find(L"--simulate-abort")!=std::wstring::npos){ExplorerDiagnostics::note("abort check","Crash report check");std::abort();}}scene.level=scene.root/"GameData/PS1/CD/SECT11/L111LEV.MAP";int argc;auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);for(int i=1;i<argc;++i){if(std::wstring(argv[i])==L"--photo-mode-self-test"){selfTest=true;photoModeTest=true;}else if(std::wstring(argv[i])==L"--egg-self-test"){selfTest=true;eggTest=true;}else if(std::wstring(argv[i])==L"--late-colony-self-test"){selfTest=true;lateColonyTest=true;}else if(std::wstring(argv[i])==L"--password-self-test"){selfTest=true;passwordTest=true;}else if(std::wstring(argv[i])==L"--mission-threshold-self-test"){selfTest=true;thresholdTest=true;}else if(std::wstring(argv[i])==L"--lift-self-test"){selfTest=true;liftTest=true;}else if(std::wstring(argv[i])==L"--visible-areas-self-test"){selfTest=true;visibleTest=true;}else if(std::wstring(argv[i])==L"--synthetic-self-test"){selfTest=true;synthTest=true;}else if(std::wstring(argv[i])==L"--crate-shard-self-test"){selfTest=true;shardTest=true;}else if(std::wstring(argv[i])==L"--door-self-test"){selfTest=true;doorTest=true;}else if(std::wstring(argv[i])==L"--slope-self-test"){selfTest=true;slopeTest=true;}else if(std::wstring(argv[i])==L"--vent-self-test"){selfTest=true;ventTest=true;}else if(std::wstring(argv[i])==L"--colonist-self-test"){selfTest=true;colonistTest=true;}else if(std::wstring(argv[i])==L"--soldier-self-test"){selfTest=true;soldierTest=true;}else if(std::wstring(argv[i])==L"--handler-self-test"){selfTest=true;handlerTest=true;}else if(std::wstring(argv[i])==L"--bambi-self-test"){selfTest=true;bambiTest=true;}else if(std::wstring(argv[i])==L"--queen-self-test"){selfTest=true;queenTest=true;}else if(std::wstring(argv[i])==L"--chestburster-self-test"){selfTest=true;burstTest=true;}else if(std::wstring(argv[i])==L"--own-blast-self-test"){selfTest=true;ownBlastTest=true;}else if(std::wstring(argv[i])==L"--wacky-cheats-self-test"){selfTest=true;wackyTest=true;}else if(std::wstring(argv[i])==L"--strafe-self-test"){selfTest=true;strafeTest=true;}else if(std::wstring(argv[i])==L"--randomiser-self-test"){selfTest=true;randomiserTest=true;}else if(std::wstring(argv[i])==L"--nightmare-self-test"){selfTest=true;nightmareTest=true;}else if(std::wstring(argv[i])==L"--bullet-speed-self-test"){selfTest=true;bulletSpeedTest=true;}else if(std::wstring(argv[i])==L"--bullet-range-self-test"){selfTest=true;rangeTest=true;}else if(std::wstring(argv[i])==L"--pod-self-test"){selfTest=true;podTest=true;}else if(std::wstring(argv[i])==L"--all-entrance-self-test"){selfTest=true;allEntranceTest=true;}else if(std::wstring(argv[i])==L"--secret-entrance-self-test"){selfTest=true;secretEntranceTest=true;}else if(std::wstring(argv[i])==L"--secret-enemy-self-test"){selfTest=true;secretEnemyTest=true;}else if(std::wstring(argv[i])==L"--flame-self-test"){selfTest=true;flameTest=true;}else if(std::wstring(argv[i])==L"--bullet-trail-self-test"){selfTest=true;bulletTrailTest=true;}else if(std::wstring(argv[i])==L"--environment-self-test"){selfTest=true;environmentTest=true;}else if(std::wstring(argv[i])==L"--controls-world-self-test"){selfTest=true;controlsWorldTest=true;}else if(std::wstring(argv[i])==L"--renderer"&&i+1<argc){std::wstring name=argv[++i];requestedBackend=name==L"dx12"?1:name==L"vulkan"?2:name==L"software"?3:0;}else if(std::wstring(argv[i])==L"--gpu-self-test"){selfTest=true;gpuTest=true;}else if(std::wstring(argv[i])==L"--ps1-self-test"){selfTest=true;ps1Test=true;}else if(std::wstring(argv[i])==L"--end-level-self-test"){selfTest=true;endLevelTest=true;}else if(std::wstring(argv[i])==L"--menu-self-test"){selfTest=true;menuTest=true;}else if(std::wstring(argv[i])==L"--mission-object-self-test"){selfTest=true;missionObjectTest=true;}else if(std::wstring(argv[i])==L"--weapon-audio-self-test"){selfTest=true;weaponAudioTest=true;}else if(std::wstring(argv[i])==L"--weapon-switch-self-test"){selfTest=true;weaponTest=true;}else if(std::wstring(argv[i])==L"--pickup-self-test"){selfTest=true;pickupTest=true;}else if(std::wstring(argv[i])==L"--alarm-self-test"){selfTest=true;alarmTest=true;}else if(std::wstring(argv[i])==L"--day-one-self-test"){selfTest=true;dayOneTest=true;}else if(std::wstring(argv[i])==L"--door-panel-self-test"){selfTest=true;logicTest=true;}else if(std::wstring(argv[i])==L"--audio-device-self-test"){selfTest=true;benchmark=true;audioTest=true;}else if(std::wstring(argv[i])==L"--all-levels-self-test"){selfTest=true;allTest=true;}else if(std::wstring(argv[i])==L"--render-benchmark"){selfTest=true;benchmark=true;}else if(std::wstring(argv[i])==L"--self-test")selfTest=true;else if(std::wstring(argv[i])==L"--enemy-self-test"){selfTest=true;enemyTest=true;}else if(std::wstring(argv[i])==L"--check-replay"&&i+1<argc){selfTest=true;replayCheck=fs::absolute(argv[++i]);}else if(std::wstring(argv[i])==L"--level"&&i+1<argc)scene.level=fs::absolute(argv[++i]);}LocalFree(argv);scene.load();if(replayCheck.empty()&&std::wstring(GetCommandLineW()).find(L"--dump-level-items")!=std::wstring::npos){replayCheck=L"-";}if(!replayCheck.empty()){
+int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int show){bool selfTest=false,photoModeTest=false,enemyTest=false,benchmark=false,allTest=false,audioTest=false,logicTest=false,dayOneTest=false,alarmTest=false,pickupTest=false,weaponTest=false,weaponAudioTest=false,missionObjectTest=false,menuTest=false,endLevelTest=false,ps1Test=false,gpuTest=false,controlsWorldTest=false,environmentTest=false,bulletTrailTest=false,flameTest=false,secretEnemyTest=false,secretEntranceTest=false,allEntranceTest=false,podTest=false,liftTest=false,visibleTest=false,synthTest=false,shardTest=false,doorTest=false,slopeTest=false,effectsTest=false,effectsShotsTool=false,ventTest=false,colonistTest=false,soldierTest=false,handlerTest=false,bambiTest=false,queenTest=false,burstTest=false,ownBlastTest=false,wackyTest=false,strafeTest=false,randomiserTest=false,nightmareTest=false,bulletSpeedTest=false,rangeTest=false,thresholdTest=false,passwordTest=false,eggTest=false,lateColonyTest=false;unsigned requestedBackend=99;fs::path replayCheck;try{explorerEnablePerMonitorDpi();wchar_t executable[32768];GetModuleFileNameW(nullptr,executable,32768);scene.root=fs::path(executable).parent_path().parent_path().parent_path().parent_path();{const std::wstring line=GetCommandLineW();bool tool=false;{int count=0;std::wstring arguments;if(auto words=CommandLineToArgvW(line.c_str(),&count)){for(int i=1;i<count;++i)arguments+=std::wstring(L" ")+words[i];LocalFree(words);}   /* only the arguments: the game's own folder name can hold "-test" (v0.9.9-test1 wrote no logs) */
+ for(auto word:{L"-test",L"audit",L"sweep",L"soak",L"benchmark",L"-check",L"--level",L"--trailer"})tool|=arguments.find(word)!=std::wstring::npos;}if(!tool){ExplorerDiagnostics::start(scene.root,line);ExplorerDiagnostics::watch();}if(line.find(L"--simulate-hang")!=std::wstring::npos){ExplorerDiagnostics::note("hang check","Hang report check");Sleep(11000);ExplorerDiagnostics::finish(0);return 0;}if(line.find(L"--simulate-crash")!=std::wstring::npos){ExplorerDiagnostics::note("crash check","Crash report check");volatile int* nowhere=nullptr;*nowhere=1;}if(line.find(L"--simulate-error")!=std::wstring::npos){ExplorerDiagnostics::note("error check","Error log check");ExplorerDiagnostics::error("simulated minor error (the game carried on)");ExplorerDiagnostics::finish(0);return 0;}if(line.find(L"--simulate-abort")!=std::wstring::npos){ExplorerDiagnostics::note("abort check","Crash report check");std::abort();}}scene.level=scene.root/"GameData/PS1/CD/SECT11/L111LEV.MAP";int argc;auto argv=CommandLineToArgvW(GetCommandLineW(),&argc);for(int i=1;i<argc;++i){if(std::wstring(argv[i])==L"--photo-mode-self-test"){selfTest=true;photoModeTest=true;}else if(std::wstring(argv[i])==L"--egg-self-test"){selfTest=true;eggTest=true;}else if(std::wstring(argv[i])==L"--late-colony-self-test"){selfTest=true;lateColonyTest=true;}else if(std::wstring(argv[i])==L"--password-self-test"){selfTest=true;passwordTest=true;}else if(std::wstring(argv[i])==L"--mission-threshold-self-test"){selfTest=true;thresholdTest=true;}else if(std::wstring(argv[i])==L"--lift-self-test"){selfTest=true;liftTest=true;}else if(std::wstring(argv[i])==L"--visible-areas-self-test"){selfTest=true;visibleTest=true;}else if(std::wstring(argv[i])==L"--synthetic-self-test"){selfTest=true;synthTest=true;}else if(std::wstring(argv[i])==L"--crate-shard-self-test"){selfTest=true;shardTest=true;}else if(std::wstring(argv[i])==L"--door-self-test"){selfTest=true;doorTest=true;}else if(std::wstring(argv[i])==L"--slope-self-test"){selfTest=true;slopeTest=true;}else if(std::wstring(argv[i])==L"--effects-self-test"){selfTest=true;effectsTest=true;}else if(std::wstring(argv[i])==L"--effect-pictures"){selfTest=true;effectsShotsTool=true;}else if(std::wstring(argv[i])==L"--vent-self-test"){selfTest=true;ventTest=true;}else if(std::wstring(argv[i])==L"--colonist-self-test"){selfTest=true;colonistTest=true;}else if(std::wstring(argv[i])==L"--soldier-self-test"){selfTest=true;soldierTest=true;}else if(std::wstring(argv[i])==L"--handler-self-test"){selfTest=true;handlerTest=true;}else if(std::wstring(argv[i])==L"--bambi-self-test"){selfTest=true;bambiTest=true;}else if(std::wstring(argv[i])==L"--queen-self-test"){selfTest=true;queenTest=true;}else if(std::wstring(argv[i])==L"--chestburster-self-test"){selfTest=true;burstTest=true;}else if(std::wstring(argv[i])==L"--own-blast-self-test"){selfTest=true;ownBlastTest=true;}else if(std::wstring(argv[i])==L"--wacky-cheats-self-test"){selfTest=true;wackyTest=true;}else if(std::wstring(argv[i])==L"--strafe-self-test"){selfTest=true;strafeTest=true;}else if(std::wstring(argv[i])==L"--randomiser-self-test"){selfTest=true;randomiserTest=true;}else if(std::wstring(argv[i])==L"--nightmare-self-test"){selfTest=true;nightmareTest=true;}else if(std::wstring(argv[i])==L"--bullet-speed-self-test"){selfTest=true;bulletSpeedTest=true;}else if(std::wstring(argv[i])==L"--bullet-range-self-test"){selfTest=true;rangeTest=true;}else if(std::wstring(argv[i])==L"--pod-self-test"){selfTest=true;podTest=true;}else if(std::wstring(argv[i])==L"--all-entrance-self-test"){selfTest=true;allEntranceTest=true;}else if(std::wstring(argv[i])==L"--secret-entrance-self-test"){selfTest=true;secretEntranceTest=true;}else if(std::wstring(argv[i])==L"--secret-enemy-self-test"){selfTest=true;secretEnemyTest=true;}else if(std::wstring(argv[i])==L"--flame-self-test"){selfTest=true;flameTest=true;}else if(std::wstring(argv[i])==L"--bullet-trail-self-test"){selfTest=true;bulletTrailTest=true;}else if(std::wstring(argv[i])==L"--environment-self-test"){selfTest=true;environmentTest=true;}else if(std::wstring(argv[i])==L"--controls-world-self-test"){selfTest=true;controlsWorldTest=true;}else if(std::wstring(argv[i])==L"--renderer"&&i+1<argc){std::wstring name=argv[++i];requestedBackend=name==L"dx12"?1:name==L"vulkan"?2:name==L"software"?3:0;}else if(std::wstring(argv[i])==L"--gpu-self-test"){selfTest=true;gpuTest=true;}else if(std::wstring(argv[i])==L"--ps1-self-test"){selfTest=true;ps1Test=true;}else if(std::wstring(argv[i])==L"--end-level-self-test"){selfTest=true;endLevelTest=true;}else if(std::wstring(argv[i])==L"--menu-self-test"){selfTest=true;menuTest=true;}else if(std::wstring(argv[i])==L"--mission-object-self-test"){selfTest=true;missionObjectTest=true;}else if(std::wstring(argv[i])==L"--weapon-audio-self-test"){selfTest=true;weaponAudioTest=true;}else if(std::wstring(argv[i])==L"--weapon-switch-self-test"){selfTest=true;weaponTest=true;}else if(std::wstring(argv[i])==L"--pickup-self-test"){selfTest=true;pickupTest=true;}else if(std::wstring(argv[i])==L"--alarm-self-test"){selfTest=true;alarmTest=true;}else if(std::wstring(argv[i])==L"--day-one-self-test"){selfTest=true;dayOneTest=true;}else if(std::wstring(argv[i])==L"--door-panel-self-test"){selfTest=true;logicTest=true;}else if(std::wstring(argv[i])==L"--audio-device-self-test"){selfTest=true;benchmark=true;audioTest=true;}else if(std::wstring(argv[i])==L"--all-levels-self-test"){selfTest=true;allTest=true;}else if(std::wstring(argv[i])==L"--render-benchmark"){selfTest=true;benchmark=true;}else if(std::wstring(argv[i])==L"--self-test")selfTest=true;else if(std::wstring(argv[i])==L"--enemy-self-test"){selfTest=true;enemyTest=true;}else if(std::wstring(argv[i])==L"--check-replay"&&i+1<argc){selfTest=true;replayCheck=fs::absolute(argv[++i]);}else if(std::wstring(argv[i])==L"--level"&&i+1<argc)scene.level=fs::absolute(argv[++i]);}LocalFree(argv);scene.load();if(replayCheck.empty()&&std::wstring(GetCommandLineW()).find(L"--dump-level-items")!=std::wstring::npos){replayCheck=L"-";}if(!replayCheck.empty()){
  scene.menu.load(scene.root);
  if(std::wstring(GetCommandLineW()).find(L"--dump-panels")!=std::wstring::npos){auto m=scene.mem();std::ofstream f(scene.root/"decompilation/reports/level-panels.txt");   /* development: a level's actions, command chains, panels and door locks as loaded */
   const unsigned actions=m.d(0xa0c64),commands=m.d(0xa0c68),actionCount=m.b(0xa0c2a),commandCount=m.b(0xa0c2b);
@@ -5768,8 +6977,18 @@ int WINAPI WinMain(HINSTANCE instance,HINSTANCE,LPSTR,int show){bool selfTest=fa
  if(frames<2)throw std::runtime_error("Replay has only one frame");
  return 0;
 }
-if(std::wstring(GetCommandLineW()).find(L"--save-state-self-test")!=std::wstring::npos){selfTest=true;saveStateSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--goop-panel-self-test")!=std::wstring::npos){goopPanelSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--isolation-self-test")!=std::wstring::npos){selfTest=true;isolationSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--extermination-views")!=std::wstring::npos){selfTest=true;exterminationViewsCheck();return 0;}if(std::wstring(GetCommandLineW()).find(L"--extermination-shot")!=std::wstring::npos){selfTest=true;exterminationShot();return 0;}if(std::wstring(GetCommandLineW()).find(L"--panel-audit")!=std::wstring::npos){selfTest=true;panelAudit();return 0;}if(std::wstring(GetCommandLineW()).find(L"--sound-bank-audit")!=std::wstring::npos){selfTest=true;soundBankAudit();return 0;}if(std::wstring(GetCommandLineW()).find(L"--hugger-sound-audit")!=std::wstring::npos){selfTest=true;huggerSoundAudit();return 0;}if(std::wstring(GetCommandLineW()).find(L"--shoot-sweep")!=std::wstring::npos){selfTest=true;shootSweep();return 0;}if(std::wstring(GetCommandLineW()).find(L"--render-sweep")!=std::wstring::npos){selfTest=true;renderSweep();return 0;}if(std::wstring(GetCommandLineW()).find(L"--level-soak")!=std::wstring::npos){selfTest=true;levelSoak();return 0;}if(std::wstring(GetCommandLineW()).find(L"--lift-walk-audit")!=std::wstring::npos){selfTest=true;liftWalkAudit();return 0;}if(std::wstring(GetCommandLineW()).find(L"--exit-walk-audit")!=std::wstring::npos){selfTest=true;exitWalkAudit();return 0;}if(std::wstring(GetCommandLineW()).find(L"--crate-shot-audit")!=std::wstring::npos){selfTest=true;crateShotAudit();return 0;}if(std::wstring(GetCommandLineW()).find(L"--object-audit")!=std::wstring::npos){selfTest=true;objectAudit();return 0;}if(std::wstring(GetCommandLineW()).find(L"--queens-revenge-audit")!=std::wstring::npos){selfTest=true;queensRevengeAudit();return 0;}if(std::wstring(GetCommandLineW()).find(L"--secret-order-self-test")!=std::wstring::npos){selfTest=true;secretOrderSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--menu-layout-self-test")!=std::wstring::npos){selfTest=true;menuLayoutSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--texture-dump-self-test")!=std::wstring::npos){selfTest=true;textureDumpSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--coop-facing-self-test")!=std::wstring::npos){selfTest=true;coopFacingSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--sprite-pitch-self-test")!=std::wstring::npos){selfTest=true;spritePitchSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--split-screen-self-test")!=std::wstring::npos){selfTest=true;splitScreenSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--coop-probe")!=std::wstring::npos){selfTest=true;coopProbe();return 0;}if(std::wstring(GetCommandLineW()).find(L"--acid-probe")!=std::wstring::npos){selfTest=true;acidProbe();return 0;}if(std::wstring(GetCommandLineW()).find(L"--grenade-probe")!=std::wstring::npos){selfTest=true;grenadeProbe();return 0;}if(std::wstring(GetCommandLineW()).find(L"--grenade-arc-self-test")!=std::wstring::npos){selfTest=true;grenadeArcSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--shot-aim-self-test")!=std::wstring::npos){selfTest=true;shotAimSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--hud-backing-self-test")!=std::wstring::npos){selfTest=true;hudBackingSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--map-always-self-test")!=std::wstring::npos){selfTest=true;mapAlwaysSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--replay-shot")!=std::wstring::npos){replayShot();return 0;}if(std::wstring(GetCommandLineW()).find(L"--item-timer-self-test")!=std::wstring::npos){selfTest=true;itemTimerSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--item-timer-shot")!=std::wstring::npos){selfTest=true;itemTimerShot();return 0;}if(std::wstring(GetCommandLineW()).find(L"--orphan-audit")!=std::wstring::npos){selfTest=true;orphanAudit();return 0;}if(std::wstring(GetCommandLineW()).find(L"--orphan-self-test")!=std::wstring::npos){selfTest=true;orphanSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--minimap-self-test")!=std::wstring::npos){selfTest=true;minimapSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--record-dump")!=std::wstring::npos){selfTest=true;auto m=scene.mem();std::ofstream f(scene.root/"decompilation/reports/records.txt");for(unsigned i=0;i<m.w(0xa0c1a);++i){const unsigned q=m.d(0xa0c48)+i*20;f<<i<<" kind "<<unsigned(m.b(q))<<" cell "<<unsigned(m.b(q+1))<<","<<unsigned(m.b(q+2))<<" b6 "<<unsigned(m.b(q+6))<<" wait "<<unsigned(m.b(q+7))<<"/"<<unsigned(m.b(q+8))<<" w14 "<<m.w(q+14)<<"\n";}for(auto e:scene.enemies->active())f<<"active rec "<<unsigned(m.b(e+0x77))<<" kind "<<unsigned(m.b(e+0x74))<<" 5e "<<m.w(e+0x5e)<<"\n";return 0;}if(std::wstring(GetCommandLineW()).find(L"--hud-panel-dump")!=std::wstring::npos){selfTest=true;hudPanelDump();return 0;}if(std::wstring(GetCommandLineW()).find(L"--replay-wine-self-test")!=std::wstring::npos){selfTest=true;replayWineSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--replay-self-test")!=std::wstring::npos){selfTest=true;replaySelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--survival-self-test")!=std::wstring::npos){survivalSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--coop-marker-self-test")!=std::wstring::npos){coopMarkerSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--walk-through-wall-self-test")!=std::wstring::npos){walkThroughWallSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--coop-connected-self-test")!=std::wstring::npos){selfTest=true;coopConnectedSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--coop-session-self-test")!=std::wstring::npos){selfTest=true;coopSessionSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--coop-rules-self-test")!=std::wstring::npos){coopRulesSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--coop-network-self-test")!=std::wstring::npos){auto checks=trilogy::coop::selfTest();std::ofstream(scene.root/"decompilation/reports/coop_network_checks.json")<<"{\"status\":\"passed\",\"checks\":"<<checks<<"}";return 0;}if(std::wstring(GetCommandLineW()).find(L"--photo-dof-self-test")!=std::wstring::npos){photoDofSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--photo-filter-self-test")!=std::wstring::npos){photoFilterSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--controller-prompts-self-test")!=std::wstring::npos){promptSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--performance-self-test")!=std::wstring::npos){performanceSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--movie-self-test")!=std::wstring::npos){movieSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--continue-self-test")!=std::wstring::npos){selfTest=true;continueSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--spatial-audio-self-test")!=std::wstring::npos){auto checks=scene.audio->validateSpatialMixer();scene.audio->validateMixer();scene.audio->validateEnvironmentMixer();auto fixture=scene.root/"decompilation/reports/spatial_settings_fixture";ExplorerMenu settings;settings.load(scene.root,fixture);settings.page="volume";settings.selection=2;settings.headphoneAudio=false;settings.key(VK_RIGHT);ExplorerMenu restored;restored.load(scene.root,fixture);if(!restored.headphoneAudio)throw std::runtime_error("Headphone setting not saved");std::ofstream(scene.root/"decompilation/reports/spatial_audio_checks.json")<<"{\"status\":\"passed\",\"signal_checks\":"<<checks<<",\"legacy_mixer\":true,\"environment_mixer\":true,\"settings\":true}";return 0;}if(std::wstring(GetCommandLineW()).find(L"--monitor-display-self-test")!=std::wstring::npos){monitorDisplaySelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--controller-remap-self-test")!=std::wstring::npos){controllerRemapSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--4k-performance-self-test")!=std::wstring::npos){performance4kSelfTest(std::wstring(GetCommandLineW()).find(L"--compact-ui")!=std::wstring::npos);return 0;}if(std::wstring(GetCommandLineW()).find(L"--msaa-settings-self-test")!=std::wstring::npos){antialiasingSettingsSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--controller-settings-self-test")!=std::wstring::npos){controllerSettingsSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--meeting-tower-panel-self-test")!=std::wstring::npos){meetingTowerPanelSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--glass-self-test")!=std::wstring::npos){glassSelfTest(requestedBackend==99?3:requestedBackend);return 0;}if(std::wstring(GetCommandLineW()).find(L"--section2-barrel-self-test")!=std::wstring::npos){section2BarrelSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--death-timeout-self-test")!=std::wstring::npos){deathTimeoutSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--photo-mode-self-test")!=std::wstring::npos){photoModeSelfTest();return 0;}if(photoModeTest){photoModeSelfTest();return 0;}if(eggTest){eggSelfTest();return 0;}if(lateColonyTest){lateColonySelfTest();return 0;}
-    if(passwordTest){passwordSelfTest();return 0;}if(thresholdTest){missionThresholdSelfTest();return 0;}if(liftTest){liftSelfTest();return 0;}if(visibleTest){visibleAreasSelfTest();return 0;}if(synthTest){synthSelfTest();return 0;}if(shardTest){crateShardSelfTest();return 0;}if(doorTest){doorSelfTest();return 0;}if(slopeTest){slopeSelfTest();return 0;}if(ventTest){ventSelfTest();return 0;}if(colonistTest){colonistSelfTest();return 0;}if(soldierTest){soldierSelfTest();return 0;}if(handlerTest){handlerSelfTest();return 0;}if(bambiTest){bambiSelfTest();return 0;}if(queenTest){queenAttackSelfTest();return 0;}if(burstTest){chestbursterSelfTest();return 0;}if(ownBlastTest){ownBlastSelfTest();return 0;}if(wackyTest){wackyCheatsSelfTest();return 0;}if(strafeTest){strafeSelfTest();return 0;}if(randomiserTest){randomiserSelfTest();return 0;}if(nightmareTest){nightmareSelfTest();return 0;}if(bulletSpeedTest){bulletSpeedSelfTest();return 0;}if(rangeTest){bulletRangeSelfTest();return 0;}if(podTest){podSelfTest();return 0;}if(allEntranceTest){allEntranceSelfTest();return 0;}if(secretEntranceTest){secretEntranceSelfTest();return 0;}if(flameTest){flameSelfTest();return 0;}if(secretEnemyTest){secretEnemySelfTest();return 0;}
+if(std::wstring(GetCommandLineW()).find(L"--save-state-self-test")!=std::wstring::npos){selfTest=true;saveStateSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--goop-panel-self-test")!=std::wstring::npos){goopPanelSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--isolation-self-test")!=std::wstring::npos){selfTest=true;isolationSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--extermination-views")!=std::wstring::npos){selfTest=true;exterminationViewsCheck();return 0;}if(std::wstring(GetCommandLineW()).find(L"--extermination-shot")!=std::wstring::npos){selfTest=true;exterminationShot();return 0;}if(std::wstring(GetCommandLineW()).find(L"--panel-audit")!=std::wstring::npos){selfTest=true;panelAudit();return 0;}if(std::wstring(GetCommandLineW()).find(L"--sound-bank-audit")!=std::wstring::npos){selfTest=true;soundBankAudit();return 0;}if(std::wstring(GetCommandLineW()).find(L"--hugger-sound-audit")!=std::wstring::npos){selfTest=true;huggerSoundAudit();return 0;}if(std::wstring(GetCommandLineW()).find(L"--shoot-sweep")!=std::wstring::npos){selfTest=true;shootSweep();return 0;}if(std::wstring(GetCommandLineW()).find(L"--render-sweep")!=std::wstring::npos){selfTest=true;renderSweep();return 0;}if(std::wstring(GetCommandLineW()).find(L"--dos-map-survey")!=std::wstring::npos){selfTest=true;dosMapSurvey();return 0;}if(std::wstring(GetCommandLineW()).find(L"--versus-previews")!=std::wstring::npos){selfTest=true;versusPreviewSheet();return 0;}if(std::wstring(GetCommandLineW()).find(L"--map-pictures")!=std::wstring::npos){selfTest=true;makeMapPictures();return 0;}if(std::wstring(GetCommandLineW()).find(L"--pickup-spots")!=std::wstring::npos){selfTest=true;pickupSpots();return 0;}if(std::wstring(GetCommandLineW()).find(L"--lobby-picture")!=std::wstring::npos){selfTest=true;lobbyPictureTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--level-soak")!=std::wstring::npos){selfTest=true;levelSoak();return 0;}if(std::wstring(GetCommandLineW()).find(L"--lift-walk-audit")!=std::wstring::npos){selfTest=true;liftWalkAudit();return 0;}if(std::wstring(GetCommandLineW()).find(L"--exit-walk-audit")!=std::wstring::npos){selfTest=true;exitWalkAudit();return 0;}if(std::wstring(GetCommandLineW()).find(L"--crate-shot-audit")!=std::wstring::npos){selfTest=true;crateShotAudit();return 0;}if(std::wstring(GetCommandLineW()).find(L"--object-audit")!=std::wstring::npos){selfTest=true;objectAudit();return 0;}if(std::wstring(GetCommandLineW()).find(L"--queens-revenge-audit")!=std::wstring::npos){selfTest=true;queensRevengeAudit();return 0;}if(std::wstring(GetCommandLineW()).find(L"--secret-order-self-test")!=std::wstring::npos){selfTest=true;secretOrderSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--menu-layout-self-test")!=std::wstring::npos){selfTest=true;menuLayoutSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--texture-dump-self-test")!=std::wstring::npos){selfTest=true;textureDumpSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--coop-facing-self-test")!=std::wstring::npos){selfTest=true;coopFacingSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--sprite-pitch-self-test")!=std::wstring::npos){selfTest=true;spritePitchSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--split-screen-self-test")!=std::wstring::npos){selfTest=true;splitScreenSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--split-versus-self-test")!=std::wstring::npos){selfTest=true;splitVersusSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--online-versus-self-test")!=std::wstring::npos){selfTest=true;onlineVersusSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--online-team-self-test")!=std::wstring::npos){selfTest=true;onlineTeamSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--online-connected-self-test")!=std::wstring::npos){selfTest=true;onlineConnectedSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--upnp-setting-self-test")!=std::wstring::npos){   /* the co-op page's Router port row is kept between launches */
+    const auto fixture=scene.root/"decompilation/reports/upnp_settings_fixture";std::error_code e;fs::remove_all(fixture,e);
+    ExplorerMenu menu;menu.load(scene.root,fixture);if(!menu.coopUpnp)throw std::runtime_error("UPnP should start on");
+    menu.page="coop";menu.selection=8;menu.key(VK_RETURN);if(menu.coopUpnp)throw std::runtime_error("The Router port row did not switch off");
+    ExplorerMenu off;off.load(scene.root,fixture);if(off.coopUpnp)throw std::runtime_error("UPnP off was not kept");
+    off.page="coop";off.selection=8;off.key(VK_RIGHT);ExplorerMenu on;on.load(scene.root,fixture);if(!on.coopUpnp)throw std::runtime_error("UPnP on was not kept");
+    fs::remove_all(fixture,e);std::ofstream(scene.root/"decompilation/reports/upnp_setting.txt")<<"passed"<<std::endl;return 0;}
+if(std::wstring(GetCommandLineW()).find(L"--upnp-router-test")!=std::wstring::npos){   /* by hand only: opens TCP 27873 on the real router, then closes it */
+    std::ofstream log(scene.root/"decompilation/reports/upnp-router.txt");trilogy::coop::Connection c;c.host(27873,0,true);const auto start=GetTickCount64();std::string last;
+    while(GetTickCount64()-start<90000&&c.active()){c.poll();if(c.upnp()!=last){last=c.upnp();log<<(GetTickCount64()-start)<<" ms: "<<last<<std::endl;}if(last.find("opened")!=std::string::npos||last.find("by hand")!=std::string::npos||last.find("Choose another")!=std::string::npos)break;Sleep(20);}
+    log<<"closing at "<<(GetTickCount64()-start)<<" ms"<<std::endl;c.close();return 0;}if(std::wstring(GetCommandLineW()).find(L"--coop-probe")!=std::wstring::npos){selfTest=true;coopProbe();return 0;}if(std::wstring(GetCommandLineW()).find(L"--acid-probe")!=std::wstring::npos){selfTest=true;acidProbe();return 0;}if(std::wstring(GetCommandLineW()).find(L"--pvp-probe")!=std::wstring::npos){selfTest=true;pvpProbe();return 0;}if(std::wstring(GetCommandLineW()).find(L"--map-plans")!=std::wstring::npos){selfTest=true;mapPlans();return 0;}if(std::wstring(GetCommandLineW()).find(L"--arena-diff")!=std::wstring::npos){selfTest=true;arenaDiff();return 0;}if(std::wstring(GetCommandLineW()).find(L"--grenade-probe")!=std::wstring::npos){selfTest=true;grenadeProbe();return 0;}if(std::wstring(GetCommandLineW()).find(L"--grenade-arc-self-test")!=std::wstring::npos){selfTest=true;grenadeArcSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--shot-aim-self-test")!=std::wstring::npos){selfTest=true;shotAimSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--hud-backing-self-test")!=std::wstring::npos){selfTest=true;hudBackingSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--map-always-self-test")!=std::wstring::npos){selfTest=true;mapAlwaysSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--replay-shot")!=std::wstring::npos){replayShot();return 0;}if(std::wstring(GetCommandLineW()).find(L"--item-timer-self-test")!=std::wstring::npos){selfTest=true;itemTimerSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--item-timer-shot")!=std::wstring::npos){selfTest=true;itemTimerShot();return 0;}if(std::wstring(GetCommandLineW()).find(L"--orphan-audit")!=std::wstring::npos){selfTest=true;orphanAudit();return 0;}if(std::wstring(GetCommandLineW()).find(L"--orphan-self-test")!=std::wstring::npos){selfTest=true;orphanSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--minimap-self-test")!=std::wstring::npos){selfTest=true;minimapSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--queen-room-audit")!=std::wstring::npos){selfTest=true;queenRoomAudit();return 0;}if(std::wstring(GetCommandLineW()).find(L"--random-settings-self-test")!=std::wstring::npos){selfTest=true;randomSettingsSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--record-dump")!=std::wstring::npos){selfTest=true;auto m=scene.mem();std::ofstream f(scene.root/"decompilation/reports/records.txt");for(unsigned i=0;i<m.w(0xa0c1a);++i){const unsigned q=m.d(0xa0c48)+i*20;f<<i<<" kind "<<unsigned(m.b(q))<<" cell "<<unsigned(m.b(q+1))<<","<<unsigned(m.b(q+2))<<" b6 "<<unsigned(m.b(q+6))<<" wait "<<unsigned(m.b(q+7))<<"/"<<unsigned(m.b(q+8))<<" w14 "<<m.w(q+14)<<"\n";}for(auto e:scene.enemies->active())f<<"active rec "<<unsigned(m.b(e+0x77))<<" kind "<<unsigned(m.b(e+0x74))<<" 5e "<<m.w(e+0x5e)<<"\n";return 0;}if(std::wstring(GetCommandLineW()).find(L"--hud-panel-dump")!=std::wstring::npos){selfTest=true;hudPanelDump();return 0;}if(std::wstring(GetCommandLineW()).find(L"--replay-wine-self-test")!=std::wstring::npos){selfTest=true;replayWineSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--replay-self-test")!=std::wstring::npos){selfTest=true;replaySelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--survival-self-test")!=std::wstring::npos){survivalSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--coop-marker-self-test")!=std::wstring::npos){coopMarkerSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--walk-through-wall-self-test")!=std::wstring::npos){walkThroughWallSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--coop-connected-self-test")!=std::wstring::npos){selfTest=true;coopConnectedSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--coop-session-self-test")!=std::wstring::npos){selfTest=true;coopSessionSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--coop-rules-self-test")!=std::wstring::npos){coopRulesSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--coop-network-self-test")!=std::wstring::npos){auto checks=trilogy::coop::selfTest();std::ofstream(scene.root/"decompilation/reports/coop_network_checks.json")<<"{\"status\":\"passed\",\"checks\":"<<checks<<"}";return 0;}if(std::wstring(GetCommandLineW()).find(L"--photo-dof-self-test")!=std::wstring::npos){photoDofSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--photo-filter-self-test")!=std::wstring::npos){photoFilterSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--controller-prompts-self-test")!=std::wstring::npos){promptSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--performance-self-test")!=std::wstring::npos){performanceSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--movie-self-test")!=std::wstring::npos){movieSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--continue-self-test")!=std::wstring::npos){selfTest=true;continueSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--spatial-audio-self-test")!=std::wstring::npos){auto checks=scene.audio->validateSpatialMixer();scene.audio->validateMixer();scene.audio->validateEnvironmentMixer();auto fixture=scene.root/"decompilation/reports/spatial_settings_fixture";ExplorerMenu settings;settings.load(scene.root,fixture);settings.page="volume";settings.selection=2;settings.headphoneAudio=false;settings.key(VK_RIGHT);ExplorerMenu restored;restored.load(scene.root,fixture);if(!restored.headphoneAudio)throw std::runtime_error("Headphone setting not saved");std::ofstream(scene.root/"decompilation/reports/spatial_audio_checks.json")<<"{\"status\":\"passed\",\"signal_checks\":"<<checks<<",\"legacy_mixer\":true,\"environment_mixer\":true,\"settings\":true}";return 0;}if(std::wstring(GetCommandLineW()).find(L"--monitor-display-self-test")!=std::wstring::npos){monitorDisplaySelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--controller-remap-self-test")!=std::wstring::npos){controllerRemapSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--4k-performance-self-test")!=std::wstring::npos){performance4kSelfTest(std::wstring(GetCommandLineW()).find(L"--compact-ui")!=std::wstring::npos);return 0;}if(std::wstring(GetCommandLineW()).find(L"--msaa-settings-self-test")!=std::wstring::npos){antialiasingSettingsSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--controller-settings-self-test")!=std::wstring::npos){controllerSettingsSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--meeting-tower-panel-self-test")!=std::wstring::npos){meetingTowerPanelSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--retro-self-test")!=std::wstring::npos){retroSelfTest(requestedBackend==99?3:requestedBackend);return 0;}if(std::wstring(GetCommandLineW()).find(L"--glass-self-test")!=std::wstring::npos){glassSelfTest(requestedBackend==99?3:requestedBackend);return 0;}if(std::wstring(GetCommandLineW()).find(L"--section2-barrel-self-test")!=std::wstring::npos){section2BarrelSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--death-timeout-self-test")!=std::wstring::npos){deathTimeoutSelfTest();return 0;}if(std::wstring(GetCommandLineW()).find(L"--photo-mode-self-test")!=std::wstring::npos){photoModeSelfTest();return 0;}if(photoModeTest){photoModeSelfTest();return 0;}if(eggTest){eggSelfTest();return 0;}if(lateColonyTest){lateColonySelfTest();return 0;}
+    if(passwordTest){passwordSelfTest();return 0;}if(thresholdTest){missionThresholdSelfTest();return 0;}if(liftTest){liftSelfTest();return 0;}if(visibleTest){visibleAreasSelfTest();return 0;}if(synthTest){synthSelfTest();return 0;}if(shardTest){crateShardSelfTest();return 0;}if(doorTest){doorSelfTest();return 0;}if(slopeTest){slopeSelfTest();return 0;}if(effectsTest){effectsSelfTest();return 0;}if(effectsShotsTool){effectsShots();return 0;}if(ventTest){ventSelfTest();return 0;}if(colonistTest){colonistSelfTest();return 0;}if(soldierTest){soldierSelfTest();return 0;}if(handlerTest){handlerSelfTest();return 0;}if(bambiTest){bambiSelfTest();return 0;}if(queenTest){queenAttackSelfTest();return 0;}if(burstTest){chestbursterSelfTest();return 0;}if(ownBlastTest){ownBlastSelfTest();return 0;}if(wackyTest){wackyCheatsSelfTest();return 0;}if(strafeTest){strafeSelfTest();return 0;}if(randomiserTest){randomiserSelfTest();return 0;}if(nightmareTest){nightmareSelfTest();return 0;}if(bulletSpeedTest){bulletSpeedSelfTest();return 0;}if(rangeTest){bulletRangeSelfTest();return 0;}if(podTest){podSelfTest();return 0;}if(allEntranceTest){allEntranceSelfTest();return 0;}if(secretEntranceTest){secretEntranceSelfTest();return 0;}if(flameTest){flameSelfTest();return 0;}if(secretEnemyTest){secretEnemySelfTest();return 0;}
     if(bulletTrailTest){bulletTrailSelfTest();return 0;}
     if(environmentTest){environmentSelfTest();return 0;}
     if(controlsWorldTest){controlsWorldSelfTest();return 0;}
@@ -5823,7 +7042,9 @@ if(std::wstring(GetCommandLineW()).find(L"--save-state-self-test")!=std::wstring
         for(int pitch:{-910,-512,0,512,910}){double p=pitch*2*Pi/4096;auto point=cameraPoint({0,768+std::sin(p)*1024,std::cos(p)*1024},{0,0,0},0,pitch);if(std::abs(point.y)>.001||std::abs(point.z-1024)>.001)throw std::runtime_error("Freelook pitch axis mismatch");}
         if(scene.faces.empty())throw std::runtime_error("No display geometry loaded");preview(scene.root/"decompilation/reports/exploration-preview.bmp");auto start=scene.player.position;for(int i=0;i<300;++i){scene.yaw=(scene.yaw+7)&4095;scene.tick(i%100<70?1:0,i%100>=70?1:0);auto x=unsigned(int(scene.player.position[0]))+scene.player.originX,z=unsigned(int(scene.player.position[2]))+scene.player.originZ;if((x>>9)>=scene.grid.width||(z>>9)>=scene.grid.height||scene.player.position[1]!=floorHeight(scene.grid,x,z))throw std::runtime_error("Exploration movement left valid level/floor state");}if(scene.player.position==start)throw std::runtime_error("Player did not move");if(scene.swayPhase<=0)throw std::runtime_error("Walking did not advance camera sway");for(unsigned i=0;i<20&&scene.acceleration.speed;++i)scene.tick(0,0);   // let go: coast to a stop first (the bob runs while coasting)
         auto stoppedPhase=scene.swayPhase;for(unsigned i=0;i<40;++i)scene.tick(0,0);if(scene.swayPhase!=stoppedPhase||scene.swayAmount>.001)throw std::runtime_error("Camera sway did not settle at rest");{/* A/B: the original's eye bob from a DuckStation walk (speed 64: phase +96 a frame, eye 728, 736, 744) */const int phases[]={13901,13997,14093},eyes[]={728,736,744};for(unsigned i=0;i<3;++i)if(768+Scene::originalEyeBob(scene.mem(),phases[i])!=eyes[i])throw std::runtime_error("Eye bob differs from the original");if(Scene::originalEyeSway(scene.mem(),unsigned(-30006))!=-8||Scene::originalEyeSway(scene.mem(),unsigned(-28350))!=3)throw std::runtime_error("Camera roll differs from the original");}if(scene.enemies->unknownServices)throw std::runtime_error("Unknown service during real-map enemy ticks");std::ofstream f(scene.root/"decompilation/reports/exploration_checks.json");f<<"{\n  \"status\": \"passed\",\n  \"camera_basis_checks\": 8,\n  \"pitch_basis_checks\": 5,\n  \"render_target_fps\": 60,\n  \"simulation_hz\": 30,\n  \"native_movement_ticks\": 300,\n  \"original_level\": \"L111LEV.MAP\",\n  \"vertices\": "<<scene.vertices.size()<<",\n  \"display_faces\": "<<scene.faces.size()<<",\n  \"enemy_spawn_markers\": "<<scene.spawns.size()<<",\n  \"scope\": \"Live first-level enemies; provisional navigation, display and hitscan. Doors/triggers pending\"\n}\n";return 0;}
-    scene.menu.load(scene.root);scene.replayEnabled=true;scene.menu.achievements.load(scene.root/"decompilation/user/achievements.txt");scene.menu.show(false);scene.mission.briefing=true;WNDCLASSW wc{};wc.lpfnWndProc=windowProc;wc.hInstance=instance;wc.lpszClassName=L"TrilogyNativeExplorer";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(1));RegisterClassW(&wc);auto window=CreateWindowW(wc.lpszClassName,TrilogyTitle,WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,800,nullptr,nullptr,instance,nullptr);if(!window)throw std::runtime_error("Cannot create window");if(!scene.audio->start()){ExplorerDiagnostics::error("audio device could not start");scene.notice=L"Audio device could not start";scene.noticeTicks=300;}applyDisplay(window);unsigned backend=requestedBackend==99?scene.menu.renderer:requestedBackend;if(backend<3){gpuRenderer=std::make_unique<ExplorerGpu>();if(!gpuRenderer->initialize(window,scene.root,backend,scene.menu.vsync)){gpuRenderer.reset();ExplorerDiagnostics::error("GPU renderer unavailable (requested backend "+std::to_string(backend)+"); using software");scene.notice=L"GPU renderer unavailable; using software";scene.noticeTicks=300;}}if(gpuRenderer){scene.menu.antialiasingModes=gpuRenderer->supportedAntialiasing();scene.menu.antialiasing=gpuRenderer->setAntialiasing(scene.menu.antialiasing);gpuRenderer->setTextureFiltering(scene.menu.textureFiltering);gpuRenderer->setBrightness(ExplorerMenu::brightnessScale(scene.menu.brightness));if(ExplorerHdTextures::current().enable(scene.menu.hdTextures,scene.root)|ExplorerHdTextures::current().dump(scene.menu.dumpTextures,scene.root))gpuRenderer->invalidate();}else{scene.menu.antialiasingModes={0};scene.menu.antialiasing=0;}ShowWindow(window,show);SetForegroundWindow(window);scene.audio->volume(scene.menu.sfx,scene.menu.music);scene.audio->headphones(scene.menu.headphoneAudio);scene.syncMusic();scene.audio->pause(false);scene.interpolate=true;
+    scene.menu.versusPreview=lobbyPicture;
+    scene.menu.load(scene.root);scene.replayEnabled=true;scene.menu.achievements.load(scene.root/"decompilation/user/achievements.txt");scene.menu.show(false);scene.menu.serviceSaves=true;scene.menu.askName();scene.mission.briefing=true;WNDCLASSW wc{};wc.lpfnWndProc=windowProc;wc.hInstance=instance;wc.lpszClassName=L"TrilogyNativeExplorer";wc.hCursor=LoadCursor(nullptr,IDC_ARROW);wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(1));RegisterClassW(&wc);auto window=CreateWindowW(wc.lpszClassName,TrilogyTitle,WS_OVERLAPPEDWINDOW,CW_USEDEFAULT,CW_USEDEFAULT,1280,800,nullptr,nullptr,instance,nullptr);if(!window)throw std::runtime_error("Cannot create window");if(!scene.audio->start()){ExplorerDiagnostics::error("audio device could not start");scene.notice=L"Audio device could not start";scene.noticeTicks=300;}applyDisplay(window);if(requestedBackend<4&&requestedBackend!=scene.menu.renderer){scene.menu.renderer=requestedBackend;scene.menu.persist();}   /* the menu shows what the launcher started (playtest 2026-12-17: they differed) */
+ unsigned backend=requestedBackend==99?scene.menu.renderer:requestedBackend;if(backend<3){gpuRenderer=std::make_unique<ExplorerGpu>();if(!gpuRenderer->initialize(window,scene.root,backend,scene.menu.vsync)){gpuRenderer.reset();ExplorerDiagnostics::error("GPU renderer unavailable (requested backend "+std::to_string(backend)+"); using software");scene.notice=L"GPU renderer unavailable; using software";scene.noticeTicks=300;}}if(gpuRenderer){scene.menu.antialiasingModes=gpuRenderer->supportedAntialiasing();scene.menu.antialiasing=gpuRenderer->setAntialiasing(scene.menu.antialiasing);gpuRenderer->setTextureFiltering(scene.menu.textureFiltering);gpuRenderer->setBrightness(ExplorerMenu::brightnessScale(scene.menu.brightness));if(ExplorerHdTextures::current().enable(scene.menu.hdTextures,scene.root)|ExplorerHdTextures::current().dump(scene.menu.dumpTextures,scene.root))gpuRenderer->invalidate();}else{scene.menu.antialiasingModes={0};scene.menu.antialiasing=0;}ShowWindow(window,show);SetForegroundWindow(window);scene.audio->volume(scene.menu.sfx,scene.menu.music);scene.audio->headphones(scene.menu.headphoneAudio);scene.syncMusic();scene.audio->pause(false);scene.interpolate=true;
     scene.moviesEnabled=true;for(auto name:{"LEGAL","FOX","ACCLAIM","PROBE","INTRO"})scene.queueMovie(name);
     ExplorerController controller;if(!controller.initialize()){scene.notice=L"Controller input could not start; keyboard/mouse are available";scene.noticeTicks=180;}
     ExplorerController::State pad;bool hadPad=false,padGrenadePending=false;unsigned navDirection=0;ULONGLONG navAt=0,rumbleTestUntil=0;double lookRemainderX=0,lookRemainderY=0;unsigned previousLimit=scene.menu.frameLimit;
@@ -5846,7 +7067,7 @@ if(std::wstring(GetCommandLineW()).find(L"--save-state-self-test")!=std::wstring
         if(scene.hasMovies()){scene.audio->pauseMovie(!focused);scene.movie.tick(elapsed,focused);controller.stopRumble();if(pad.pressed&(ExplorerController::Confirm|ExplorerController::Cancel|ExplorerController::Pause))scene.movie.skip();pad.buttons=pad.pressed=0;pad.moveX=pad.moveY=pad.lookX=pad.lookY=0;padGrenadePending=false;}
         scene.menu.playstationPrompts=pad.playstation;if(!pad.connected||!scene.menu.controllerEnabled)scene.menu.usingController=false;else if(focused&&(pad.rawPressed||std::abs(pad.moveX)>.2||std::abs(pad.moveY)>.2||std::abs(pad.lookX)>.2||std::abs(pad.lookY)>.2))scene.menu.usingController=true;
         auto padName=controller.name();scene.menu.controllerName.assign(padName.begin(),padName.end());
-        if(hadPad&&!pad.connected&&!scene.menu.open&&!scene.mission.briefing){SendMessageW(window,WM_KEYDOWN,VK_ESCAPE,0);scene.menu.message=L"Controller disconnected";}hadPad=pad.connected;
+        if(const bool handed=controller.handedOver();hadPad&&!pad.connected&&!handed&&!scene.menu.open&&!scene.mission.briefing){SendMessageW(window,WM_KEYDOWN,VK_ESCAPE,0);scene.menu.message=L"Controller disconnected";}hadPad=pad.connected;
         if(!focused||!scene.menu.controllerEnabled||!pad.connected){pad.buttons=pad.pressed=0;pad.moveX=pad.moveY=pad.lookX=pad.lookY=0;padGrenadePending=false;lookRemainderX=lookRemainderY=0;}
         auto press=[&](unsigned key){controllerInputDispatch=true;SendMessageW(window,WM_KEYDOWN,key,0);SendMessageW(window,WM_KEYUP,key,0);controllerInputDispatch=false;};g_split.secondPlayer(elapsed,focused,press,controller);
         {   /* the Auto Mapper's close-up (issue 68), as the original's 0x80042e9c: each 60 Hz frame a held direction moves it a square;
@@ -5941,6 +7162,8 @@ auto beforeHealth=scene.player.health;auto beforeArmor=scene.mem().w(0xa0aba);au
         if(scene.menu.open&&mouseCaptured)mouseCapture(window,false);if(!coop.active()&&!scene.replaying)scene.renderAlpha=active?accumulator*30:1;
         if(previousLimit!=scene.menu.frameLimit){nextFrame=now;previousLimit=scene.menu.frameLimit;}
         if(now>=nextFrame){if(scene.photoMode){if(scene.photoNoticeTicks)--scene.photoNoticeTicks;if(scene.photoFlashTicks)--scene.photoFlashTicks;}InvalidateRect(window,nullptr,FALSE);UpdateWindow(window);LARGE_INTEGER completed;QueryPerformanceCounter(&completed);if(focused)scene.performance.frame(double(completed.QuadPart)/frequency.QuadPart);else scene.performance.reset();++frames;nextFrame=scene.menu.frameLimit?nextFrame+1.0/scene.menu.frameLimit:now;if(nextFrame<now)nextFrame=now;if(now-statsStart>=1){scene.measuredFps=frames/(now-statsStart);frames=0;statsStart=now;}}
+        ExplorerDiagnostics::beat();
+        if(scene.menu.pvpChanged){scene.menu.pvpChanged=false;menuCommand(window,ExplorerMenu::None);}   /* a Deathmatch began or ended: HD textures and the rest put right for the locked settings */
         QueryPerformanceCounter(&stamp);double delay=nextFrame-double(stamp.QuadPart)/frequency.QuadPart;
         if(delay>0&&timer){LARGE_INTEGER due;due.QuadPart=-std::max<LONGLONG>(1,LONGLONG(delay*10000000));SetWaitableTimer(timer,&due,0,nullptr,nullptr,FALSE);MsgWaitForMultipleObjectsEx(1,&timer,INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);}else if(delay>0)MsgWaitForMultipleObjectsEx(0,nullptr,DWORD(delay*1000),QS_ALLINPUT,MWMO_INPUTAVAILABLE);
     }

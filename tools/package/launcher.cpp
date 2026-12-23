@@ -15,6 +15,7 @@
 #include <commctrl.h>
 #include <commdlg.h>
 #include <shellapi.h>
+#include <shobjidl.h>
 #include <algorithm>
 #include <filesystem>
 #include <fstream>
@@ -27,19 +28,21 @@ namespace fs = std::filesystem;
 
 namespace {
 HINSTANCE instance{};
-HWND window{}, chooseButton{}, playButton{}, readmeButton{}, logsButton{}, rendererBox{}, statusBox{}, progressBar{}, updateButton{}, notesButton{}, updatesBox{};
+HWND window{}, dosButton{}, chooseButton{}, playButton{}, readmeButton{}, logsButton{}, rendererBox{}, statusBox{}, progressBar{}, updateButton{}, notesButton{}, updatesBox{};
 HFONT font{}, small{}, heading{};
 HBRUSH background{};
 fs::path folder, game;
 PROCESS_INFORMATION importer{}, running{}, checker{}, updater{};
 std::wstring updateTag, updateNotes;   // a newer release, once the check has found one
 double updateMegabytes = 0;
+bool refreshing = false;                // the importer is checking GameData from another copy (refreshGameData)
 fs::path updatedFrom;                  // the old copy this one was updated from (--updated-from)
 bool deleting = false;
 // Raise with package_import.py's IMPORT_VERSION when a release changes what the import writes.
 constexpr unsigned ImportVersion = 1;
 constexpr UINT AskDeleteOld = WM_APP + 1, OldDeleted = WM_APP + 2;
-enum { Choose = 1, Play, Readme, Renderer, Logs, Update, Notes, Updates };
+enum { Choose = 1, Play, Readme, Renderer, Logs, Update, Notes, Updates, DosMaps };
+unsigned dosMapsPresent();
 constexpr const wchar_t* RendererNames[] = {L"DirectX 11", L"DirectX 12", L"Vulkan", L"Software"};
 constexpr const wchar_t* RendererFlags[] = {L"dx11", L"dx12", L"vulkan", L"software"};
 
@@ -73,13 +76,23 @@ unsigned importVersion() {
 }
 bool imported() { return fs::exists(game / "GameData/package-ready.txt") && fs::exists(game / "GameData/PS1/CD/SLUS_000.07") && importVersion() >= ImportVersion; }
 bool staleImport() { return fs::exists(game / "GameData/package-ready.txt") && importVersion() < ImportVersion; }
+// The version that last checked GameData ("release X" in package-ready.txt). Another one means GameData came from an
+// older copy - the updater carries it over, or a new version was unzipped over an old folder - so it is checked once
+// and its generated levels rebuilt with this version's tools (package_import.py --refresh).
+bool otherRelease() {
+    auto text = read(game / "GameData/package-ready.txt");
+    auto at = text.find("release ");
+    std::string release = at == std::string::npos ? "" : text.substr(at + 8, text.find_first_of("\r\n", at) - at - 8);
+    return release != TRILOGY_VERSION_TEXT;
+}
 // The cinematics: the disc's own movie files (the game plays them itself), or an older import's FFmpeg-decoded ones.
 bool hasMovies() { std::error_code e; return fs::exists(game / "GameData/PS1/Movies/INTRO.STR", e) || fs::exists(game / "GameData/PS1/Movies/INTRO.fmv", e); }
 unsigned renderer() { auto i = SendMessageW(rendererBox, CB_GETCURSEL, 0, 0); return i >= 0 && i < 4 ? unsigned(i) : 0; }
 void status(const std::wstring& text, int percent) { SetWindowTextW(statusBox, text.c_str()); SendMessageW(progressBar, PBM_SETPOS, percent, 0); }
 void controls() {
     const bool idle = !importer.hProcess && !running.hProcess && !updater.hProcess && !deleting;
-    EnableWindow(chooseButton, idle); EnableWindow(rendererBox, idle); EnableWindow(playButton, idle && imported());
+    EnableWindow(chooseButton, idle); EnableWindow(rendererBox, idle); EnableWindow(dosButton, idle);
+    SetWindowTextW(dosButton, dosMapsPresent() == 5 ? L"EXTRA DOS MAPS: ADDED" : L"ADD DOS DEATHMATCH MAPS (OPTIONAL)"); EnableWindow(playButton, idle && imported());
     ShowWindow(updateButton, updateTag.empty() ? SW_HIDE : SW_SHOW); ShowWindow(notesButton, updateTag.empty() ? SW_HIDE : SW_SHOW);
     EnableWindow(updateButton, idle);
     SetWindowTextW(chooseButton, imported() ? L"RE-IMPORT DISC" : L"SELECT DISC (.CUE/.CHD)");
@@ -174,6 +187,47 @@ void askDeleteOld() {
         PostMessageW(hwnd, OldDeleted, e ? 0 : 1, 0);
     }).detach();
 }
+// Optional: the five Deathmatch maps the DOS release drew from scratch, from the player's own DOS game (its install
+// folder, or the CD - an ISO opens as a drive when double-clicked). Only those five map files are copied, into
+// game/GameData/CD/SECT90, where the game looks for them; the five built-in maps need nothing from DOS.
+const wchar_t* const DosMapFiles[] = { L"L902LEV.MAP", L"L904LEV.MAP", L"L905LEV.MAP", L"L906LEV.MAP", L"L909LEV.MAP" };
+unsigned dosMapsPresent() { unsigned n = 0; std::error_code e; for (auto f : DosMapFiles) n += fs::exists(game / "GameData/CD/SECT90" / f, e); return n; }
+fs::path pickFolder() {
+    fs::path chosen; IFileOpenDialog* dialog = nullptr;
+    const HRESULT com = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+    if (SUCCEEDED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&dialog)))) {
+        DWORD options = 0; dialog->GetOptions(&options); dialog->SetOptions(options | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM);
+        dialog->SetTitle(L"Select your DOS Alien Trilogy folder or CD drive");
+        IShellItem* item = nullptr; PWSTR path = nullptr;
+        if (SUCCEEDED(dialog->Show(window)) && SUCCEEDED(dialog->GetResult(&item))) {
+            if (SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &path))) { chosen = path; CoTaskMemFree(path); }
+            item->Release();
+        }
+        dialog->Release();
+    }
+    if (SUCCEEDED(com)) CoUninitialize();
+    return chosen;
+}
+void importDosMaps() {
+    if (importer.hProcess || running.hProcess || updater.hProcess) return;
+    const auto from = pickFolder(); if (from.empty()) return;
+    std::error_code e; unsigned found = 0;
+    fs::create_directories(game / "GameData/CD/SECT90", e);
+    auto lower = [](std::wstring s) { for (auto& c : s) c = wchar_t(towupper(c)); return s; };
+    for (fs::recursive_directory_iterator it(from, fs::directory_options::skip_permission_denied, e), end; it != end; it.increment(e)) {
+        if (e) { e.clear(); continue; }
+        if (it.depth() > 4) { it.disable_recursion_pending(); continue; }
+        if (!it->is_regular_file(e)) continue;
+        const auto name = lower(it->path().filename().wstring());
+        for (auto f : DosMapFiles) if (name == f && fs::copy_file(it->path(), game / "GameData/CD/SECT90" / f, fs::copy_options::overwrite_existing, e)) ++found;
+    }
+    const unsigned have = dosMapsPresent();
+    std::wstring text = have == 5 ? L"The five extra DOS Deathmatch maps are added: Medical Lab, Atmosphere Processor 1 and 2, and Mixed Arena 1 and 2."
+                      : found ? L"Only " + std::to_wstring(have) + L" of the five extra DOS Deathmatch maps were found there. Select the folder the DOS game is installed in, or its CD drive."
+                              : L"No DOS Deathmatch maps were found there. Select the folder the DOS game is installed in, or its CD drive (an ISO opens as a drive when you double-click it).";
+    MessageBoxW(window, text.c_str(), TrilogyTitle, MB_OK | (have == 5 ? MB_ICONINFORMATION : MB_ICONWARNING));
+    controls();
+}
 void import(const fs::path& image) {
     if (importer.hProcess || running.hProcess || updater.hProcess) return;
     auto ext = image.extension().wstring();
@@ -184,11 +238,21 @@ void import(const fs::path& image) {
     }
     std::error_code ignored;
     fs::remove(game / "GameData/package-ready.txt", ignored);
-    if (!start(game / "tools/python/python.exe", {L"-I", (game / "tools/package/package_import.py").wstring(), L"--disc", image.wstring()}, importer, game / "import.log")) {
+    if (!start(game / "tools/python/python.exe", {L"-I", (game / "tools/package/package_import.py").wstring(), L"--disc", image.wstring(),
+                                                  L"--release", wide(TRILOGY_VERSION_TEXT)}, importer, game / "import.log")) {
         MessageBoxW(window, L"The bundled importer could not start. Extract the whole package to a folder you can write to, then try again.", TrilogyTitle, MB_OK | MB_ICONERROR);
         return;
     }
     status(L"Checking your disc image...", 1);
+    controls();
+}
+// First start after an update (or an unzip over an older copy): check the imported disc files and rebuild the levels.
+void refreshGameData() {
+    if (!imported() || !otherRelease() || importer.hProcess || running.hProcess || updater.hProcess) return;
+    if (!start(game / "tools/python/python.exe", {L"-I", (game / "tools/package/package_import.py").wstring(), L"--refresh",
+                                                  L"--release", wide(TRILOGY_VERSION_TEXT)}, importer, game / "import.log")) return;
+    refreshing = true;
+    status(L"Checking the game data this copy was given...", 1);
     controls();
 }
 void choose() {
@@ -263,15 +327,16 @@ void tick() {
         DWORD code = STILL_ACTIVE;
         if (GetExitCodeProcess(importer.hProcess, &code) && code != STILL_ACTIVE) {
             CloseHandle(importer.hProcess); importer = {};
+            const bool wasRefresh = refreshing; refreshing = false;
             controls();
             if (code == 0 && imported()) {
                 idleStatus();
-                if (!hasMovies()) MessageBoxW(window, L"Your disc is imported and the game is ready, but its cinematics could not be copied. See game\\import.log for details, and try RE-IMPORT DISC.", TrilogyTitle, MB_OK | MB_ICONINFORMATION);
+                if (!wasRefresh && !hasMovies()) MessageBoxW(window, L"Your disc is imported and the game is ready, but its cinematics could not be copied. See game\\import.log for details, and try RE-IMPORT DISC.", TrilogyTitle, MB_OK | MB_ICONINFORMATION);
             } else {
                 auto error = wide(read(game / "import_error.txt"));
                 if (error.empty()) error = L"The import did not finish. See game\\import.log for details.";
-                status(L"Import failed: " + error, 0);
-                MessageBoxW(window, error.c_str(), L"Disc import failed", MB_OK | MB_ICONERROR);
+                status((wasRefresh ? L"Game data check failed: " : L"Import failed: ") + error, 0);
+                MessageBoxW(window, error.c_str(), wasRefresh ? L"Game data check" : L"Disc import failed", MB_OK | MB_ICONERROR);
             }
         }
     }
@@ -307,6 +372,7 @@ void layout() {
     MoveWindow(updateButton, 32, h - 90, 240, 40, TRUE);
     MoveWindow(notesButton, 284, h - 90, 140, 40, TRUE);
     MoveWindow(updatesBox, w - 32 - 190, h - 38, 190, 24, TRUE);
+    MoveWindow(dosButton, w - 32 - 300, h - 90, 300, 40, TRUE);
     InvalidateRect(window, nullptr, TRUE);
 }
 LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
@@ -325,15 +391,17 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
         statusBox = CreateWindowW(L"EDIT", L"", WS_CHILD | WS_VISIBLE | ES_MULTILINE | ES_READONLY, 0, 0, 0, 0, hwnd, nullptr, instance, nullptr);
         updateButton = CreateWindowW(L"BUTTON", L"UPDATE", WS_CHILD | BS_PUSHBUTTON, 0, 0, 0, 0, hwnd, HMENU(Update), instance, nullptr);
         notesButton = CreateWindowW(L"BUTTON", L"WHAT'S NEW", WS_CHILD | BS_PUSHBUTTON, 0, 0, 0, 0, hwnd, HMENU(Notes), instance, nullptr);
+        dosButton = CreateWindowW(L"BUTTON", L"", WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON, 0, 0, 0, 0, hwnd, HMENU(DosMaps), instance, nullptr);
         updatesBox = CreateWindowW(L"BUTTON", L"Check for updates", WS_CHILD | WS_VISIBLE | BS_AUTOCHECKBOX, 0, 0, 0, 0, hwnd, HMENU(Updates), instance, nullptr);
         SetWindowTheme(updatesBox, L"", L"");   // unthemed, so it takes the launcher's colours
         SendMessageW(updatesBox, BM_SETCHECK, loadCheckUpdates() ? BST_CHECKED : BST_UNCHECKED, 0);
-        for (auto c : {chooseButton, playButton, readmeButton, logsButton, rendererBox, statusBox, updateButton, notesButton}) SendMessageW(c, WM_SETFONT, WPARAM(font), TRUE);
+        for (auto c : {chooseButton, playButton, readmeButton, logsButton, rendererBox, statusBox, updateButton, notesButton, dosButton}) SendMessageW(c, WM_SETFONT, WPARAM(font), TRUE);
         SendMessageW(updatesBox, WM_SETFONT, WPARAM(small), TRUE);
         DragAcceptFiles(hwnd, TRUE);
         SetTimer(hwnd, 1, 200, nullptr);
         controls(); idleStatus();
         checkForUpdate();
+        refreshGameData();
         if (!updatedFrom.empty()) PostMessageW(hwnd, AskDeleteOld, 0, 0);
         return 0;
     }
@@ -348,6 +416,7 @@ LRESULT CALLBACK procedure(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
             if (LOWORD(w) == Update) update();
             if (LOWORD(w) == Notes && !updateNotes.empty()) ShellExecuteW(hwnd, L"open", updateNotes.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
             if (LOWORD(w) == Updates) { saveRenderer(); checkForUpdate(); }
+            if (LOWORD(w) == DosMaps) importDosMaps();
         }
         if (LOWORD(w) == Renderer && HIWORD(w) == CBN_SELCHANGE) saveRenderer();
         return 0;

@@ -23,6 +23,7 @@ public:
     unsigned queuedCount()const{return unsigned(messages.size());}
     unsigned remainingTicks()const{return messages.empty()?0u:(messages.front().length+40u-messages.front().age);}
     std::function<void(unsigned)> sound;
+    std::function<bool(unsigned)> refuse;   // a kind the player may not take now (online Deathmatch): it stays where it is
     unsigned collected{};unsigned lastKind=255;int lastX=0,lastZ=0;   // the last pickup collected: kind, where
     static const wchar_t* name(unsigned kind);
 private:

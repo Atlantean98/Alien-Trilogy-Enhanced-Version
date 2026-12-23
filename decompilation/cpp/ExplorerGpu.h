@@ -18,7 +18,13 @@ public:
  void splitView(int view);   // split-screen: -1 the whole screen, 0 the top half, 1 the bottom (call begin() .. finish() for each; the bottom's finish shows the frame)
  void spriteQuad(const std::vector<unsigned>& pixels,unsigned width,unsigned height,const std::array<float,8>& corners,float v0,float v1,float z,bool flipped);   // a band of rows v0..v1 (0-1) of a sprite, corners clockwise from top left
  void damageFlash(float amount);
- void setCrt(bool on);   // the CRT filter over this frame's world and HUD (ExplorerCrt.h)
+ // Retro (Options > Graphics, issue 74): the world drawn at scale% of the picture's size, or at the PlayStation's 240 lines
+ // (120 a view in split-screen), then blown up with hard pixel edges; the HUD stays sharp. wobble: corners snapped to the
+ // 240-line grid and textures mapped without perspective, the PlayStation's jitter and warp.
+ void setDither(bool on);   /* PS1 dithering: the world (not the HUD) in 15-bit colour through the PlayStation's 4x4 pattern */
+ void setRetro(unsigned divisor,bool original,bool wobble,bool integer=false);   /* divisor 1-6 (Render resolution 1/2..1/6), or original 240 lines */
+ std::array<unsigned,2> worldSize()const;
+ void setCrt(bool on);void setScanlines(unsigned strength);   /* Graphics > Scanlines: 0 off, else 10-100% (ExplorerCrt.h) */   // the CRT filter over this frame's world and HUD (ExplorerCrt.h)
  void setBrightness(float value);void setFogScale(float);void setGrade(const unsigned char* curve,bool on);   // Graphics > Brightness's tone curve, the world only   // the world's (not the HUD's) brightness curve exponent, 1 = as the original
  // A first-person sprite for this frame (the weapon), in HUD coordinates: over the world, under the HUD layer.
  void hudSprite(const std::vector<unsigned>& pixels,unsigned width,unsigned height,float left,float top,float scale);   // a red vignette for this frame, over the world and under the HUD

@@ -15,11 +15,12 @@ struct Marine {std::array<short,3> position{};int yaw{};unsigned health=100,armo
 struct PlayerInput {unsigned sequence=0;short forward=0,strafe=0;int yaw=0,pitch=0;unsigned buttons=0,weapon=0;};
 enum InputFlags:unsigned {Fire=1,Grenade=2,Use=4,Sprint=8};
 enum class Phase:unsigned {Lobby,Briefing,Playing,Extracting,Results,Failed,Finished};
-enum MessageType:unsigned {Hello=1,Input,Snapshot,Ready,Keepalive,Leave};
-struct Message {unsigned type;std::vector<unsigned char> bytes;};
+enum MessageType:unsigned {Hello=1,Input,Snapshot,Ready,Keepalive,Leave,PeerJoined=104,PeerLeft=105};   /* PeerJoined/PeerLeft: a multiplayer host's guest (Message::peer) */
+inline constexpr unsigned MaxGuests=7,MaxPlayers=MaxGuests+1;   /* online Deathmatch: the host and up to 7 guests */
+struct Message {unsigned type;std::vector<unsigned char> bytes;unsigned peer=0;};   /* peer: which guest (1-7) on a multiplayer host; 0 otherwise */
 class Connection {
 public:
- Connection();~Connection();bool host(unsigned port=Port);bool join(const std::string&,unsigned port,const std::string& invitation);void poll();void close();bool send(unsigned,std::span<const unsigned char>);bool connected()const;bool hosting()const;bool active()const;unsigned port()const;size_t queuedBytes()const;std::string diagnostic()const;const std::string& status()const;const std::string& invitation()const;std::deque<Message> receive();
+ Connection();~Connection();bool host(unsigned port=Port,unsigned guests=0,bool upnp=false);const std::string& upnp()const;   /* upnp: the helper opens the port on the router while hosting; upnp() says how that went */bool join(const std::string&,unsigned port,const std::string& invitation);void poll();void close();bool send(unsigned,std::span<const unsigned char>,unsigned peer=0);bool multiHost()const;bool connected()const;bool hosting()const;bool active()const;unsigned port()const;size_t queuedBytes()const;std::string diagnostic()const;const std::string& status()const;const std::string& invitation()const;std::deque<Message> receive();
 private:struct Impl;std::unique_ptr<Impl> p;
 };
 struct Writer {

@@ -108,6 +108,96 @@ Minimap: Off
 Minimap: On
 = Миникарта: вкл.
 
+Render resolution: Full
+= Разрешение рендера: полное
+
+Render resolution: 1/2
+= Разрешение рендера: 1/2
+
+Render resolution: 1/3
+= Разрешение рендера: 1/3
+
+Render resolution: 1/4
+= Разрешение рендера: 1/4
+
+Render resolution: 1/6
+= Разрешение рендера: 1/6
+
+Render resolution: Original (240 lines)
+= Разрешение рендера: оригинал (240 строк)
+
+Integer scaling: On
+= Целочисленное масштабирование: вкл.
+
+Integer scaling: Off
+= Целочисленное масштабирование: выкл.
+
+PS1 wobble: On
+= Дрожание PS1: вкл.
+
+PS1 dithering: On
+= Дизеринг PS1: вкл.
+
+PS1 dithering: Off
+= Дизеринг PS1: выкл.
+
+Scanlines: On
+= Строки развёртки: вкл.
+
+Scanlines: Off
+= Строки развёртки: выкл.
+
+Scanline strength: 10%
+= Сила строк развёртки: 10%
+
+Scanline strength: 20%
+= Сила строк развёртки: 20%
+
+Scanline strength: 30%
+= Сила строк развёртки: 30%
+
+Scanline strength: 40%
+= Сила строк развёртки: 40%
+
+Scanline strength: 50%
+= Сила строк развёртки: 50%
+
+Scanline strength: 60%
+= Сила строк развёртки: 60%
+
+Scanline strength: 70%
+= Сила строк развёртки: 70%
+
+Scanline strength: 80%
+= Сила строк развёртки: 80%
+
+Scanline strength: 90%
+= Сила строк развёртки: 90%
+
+Scanline strength: 100%
+= Сила строк развёртки: 100%
+
+PS1 wobble: Off
+= Дрожание PS1: выкл.
+
+Draw the 3D world at a whole fraction of the screen for a chunkier look, every pixel the same size; the HUD stays sharp. Original draws 240 lines, as the PlayStation did.
+= Рисует 3D-мир в целой доле разрешения экрана для более пиксельного вида, все пиксели одного размера; HUD остаётся чётким. «Оригинал» рисует 240 строк, как PlayStation.
+
+With Original render resolution, enlarge the picture by a whole number so every pixel is the same size, with black borders.
+= При оригинальном разрешении увеличивает картинку в целое число раз, чтобы все пиксели были одного размера, с чёрными полями.
+
+Snap corners to the PlayStation's pixel grid and map textures without perspective, so polygons jitter and warp as on the original.
+= Привязывает вершины к пиксельной сетке PlayStation и накладывает текстуры без перспективы, поэтому полигоны дрожат и искажаются, как в оригинале.
+
+Shade with the PlayStation's 4x4 dither pattern in 15-bit colour, for its grainy, cross-hatched gradients. The HUD stays clean.
+= Затенение с узором дизеринга 4x4 из PlayStation в 15-битном цвете — зернистые, штрихованные переходы, как на оригинале. HUD остаётся чистым.
+
+Dark lines between the original's 240, as an OSSC shows the PlayStation's picture on a modern screen. No tube curve or colour stripes: for those, use the CRT filter.
+= Тёмные линии между 240 исходными строками, как OSSC показывает картинку PlayStation на современном экране. Без изгиба кинескопа и цветных полос: для них есть ЭЛТ-фильтр.
+
+How dark the gaps between scanlines are: 10% is faint, 100% black.
+= Насколько темны промежутки между строками развёртки: 10% — слегка, 100% — чёрные.
+
 A square map in the top-left corner that turns with you, like a small pause map: under mist where you haven't been, unless you have the Auto Mapper or Map: Always. Pickup messages move down below it.
 = Квадратная карта в левом верхнем углу, которая поворачивается вместе с вами, как маленькая карта паузы: там, где вы ещё не были, туман, если нет автокартографа или «Карта: всегда». Сообщения о подборе сдвигаются под неё.
 
@@ -159,8 +249,125 @@ Randomised
 The campaign as the original made it.
 = Кампания такой, какой её сделал оригинал.
 
-Enemies and items are shuffled: each new game gets its own layout. Every weapon is in the first level, and no Queens appear in normal levels.
-= Враги и предметы перемешаны: у каждой новой игры своя расстановка. Всё оружие лежит на первом уровне, а в обычных уровнях нет Королев.
+Shuffle the enemies, items and level order. Choose what gets shuffled, and the seed, on the next page.
+= Перемешивает врагов, предметы и порядок уровней. Что перемешивать и зерно выбираются на следующей странице.
+
+Randomiser
+= Случайная игра
+
+Enemies: Shuffled
+= Враги: Перемешаны
+
+Enemies: Original
+= Враги: Как в оригинале
+
+Items: Shuffled
+= Предметы: Перемешаны
+
+Items: Original
+= Предметы: Как в оригинале
+
+Level order: Shuffled
+= Порядок уровней: Перемешан
+
+Level order: Original
+= Порядок уровней: Как в оригинале
+
+Starting weapons: All four
+= Стартовое оружие: Все четыре
+
+Starting weapons: Original
+= Стартовое оружие: Как в оригинале
+
+Praetorian mini-boss: On
+= Мини-босс Преторианка: Вкл
+
+Praetorian mini-boss: Off
+= Мини-босс Преторианка: Выкл
+
+Elite squads: Off
+= Элитные отряды: Выкл
+
+Elite squads: Some
+= Элитные отряды: Немного
+
+Elite squads: Many
+= Элитные отряды: Много
+
+Skip
+= Пропустить
+
+Enter or click: Skip
+= Enter или щелчок: пропустить
+
+Character: Alien Handler
+= Персонаж: укротитель чужих
+
+Character: Soldier
+= Персонаж: солдат
+
+Character: Crew
+= Персонаж: экипаж
+
+Enemy speed: Original
+= Скорость врагов: Обычная
+
+Enemy speed: Fast
+= Скорость врагов: Быстрая
+
+Enemy speed: Slow
+= Скорость врагов: Медленная
+
+Enemy speed: Mixed
+= Скорость врагов: Смешанная
+
+How fast enemies move. Slow: three quarters of their usual speed. Fast: half as fast again. Mixed: each enemy gets its own speed, from slow to fast. Original: as the level made them. Their attacks are unchanged.
+= Как быстро двигаются враги. Медленная: три четверти обычной скорости. Быстрая: в полтора раза быстрее. Смешанная: у каждого врага своя скорость, от медленной до быстрой. Обычная: как задумано уровнем. Атаки не меняются.
+
+Off: no elites. Some or Many: each level rolls a chance (Some 5%, Many 15%) that a pair of black-clad alien handlers comes hunting you once, at a random time, arriving out of sight. The next level rolls again. Elites run as fast as the aliens, never stop hunting, take far more punishment, fire four times as often (rounds that take 3 health, and a good chance any shot is a pulse rifle grenade), and drop ammunition for the gun you're shortest on. They don't count towards kills.
+= Выкл: без элиты. Немного или Много: на каждом уровне бросается шанс (Немного 5%, Много 15%), что пара кинологов с чужими в чёрном один раз выйдет на охоту за вами в случайный момент, появившись вне поля зрения. На следующем уровне шанс бросается заново. Элита бегает так же быстро, как чужие, никогда не прекращает охоту, гораздо живучее, стреляет вчетверо чаще (пули отнимают 3 здоровья, а многие выстрелы — гранаты из импульсной винтовки), и оставляет патроны к оружию, которому их больше всего не хватает. Они не входят в счёт убийств.
+
+On: each level with room for her gets a Praetorian, the Queen's black-skinned guardian, in place of one of its enemies (two in the biggest levels). Big and fast, but far easier to kill than the Queen. Never in the Queen's own lairs. Off: no Praetorians.
+= Вкл: каждый уровень, где ей хватает места, получает Преторианку — чёрную стражницу Королевы — вместо одного из врагов (в самых больших уровнях двух). Большая и быстрая, но убить её гораздо легче, чем Королеву. Никогда в логовах Королевы. Выкл: без Преторианок.
+
+Praetorian
+= Преторианка
+
+Seed: Random
+= Зерно: Случайное
+
+Seed
+= Зерно
+
+Start game
+= Начать игру
+
+Enemies: Aliens only
+= Враги: Только чужие
+
+Enemies: Humanoids only
+= Враги: Только люди
+
+Enemies: Facehuggers only
+= Враги: Только лицехваты
+
+Shuffled: each enemy becomes a random kind, alien or human. Aliens only or Humanoids only: every one becomes an alien, or a guard, soldier, synthetic or handler. Facehuggers only: every one becomes a facehugger, and every crate hides one more. No Queens in normal levels, and missions change to match. Original: as the original put them.
+= Перемешаны: каждый враг становится случайным видом, чужим или человеком. Только чужие или Только люди: все становятся чужими либо охранниками, солдатами, синтетиками или кинологами. Только лицехваты: каждый враг становится лицехватом, и в каждом ящике прячется ещё один. Без Королев в обычных уровнях, а задания подстраиваются. Как в оригинале: как их расставил оригинал.
+
+Shuffled: weapons, ammunition, health, armour and equipment swap places. ID tags only go where you can always reach them, and batteries never move. Original: items stay put.
+= Перемешаны: оружие, патроны, здоровье, броня и снаряжение меняются местами. Жетоны попадают только туда, куда всегда можно добраться, а батареи никогда не двигаются. Как в оригинале: предметы остаются на месте.
+
+Shuffled: levels come in a random order inside their own section (Colony, Prison, Bone Ship). Boss levels and bonus stages stay where they are. Original: the usual order.
+= Перемешан: уровни идут в случайном порядке внутри своего раздела (Колония, Тюрьма, Костяной корабль). Уровни с боссами и бонусные этапы остаются на месте. Как в оригинале: обычный порядок.
+
+All four: the shotgun, pulse rifle, flamethrower and smartgun are all in the first level you play. Original: weapons turn up where the level puts them.
+= Все четыре: дробовик, импульсная винтовка, огнемёт и смартган лежат на первом уровне, который вы играете. Как в оригинале: оружие появляется там, где его кладёт уровень.
+
+Random: every game gets a new layout. Press Enter to type a seed, so you can play a layout again or share it; the same seed and settings give the same game. Left or Right sets it back to Random.
+= Случайное: в каждой игре новая расстановка. Нажмите Enter, чтобы ввести зерно и сыграть расстановку снова или поделиться ею; одно и то же зерно и настройки дают ту же игру. Влево или вправо возвращает Случайное.
+
+Begin the Randomised campaign with these settings.
+= Начать случайную кампанию с этими настройками.
 
 Continue
 = Продолжить
@@ -2216,9 +2423,6 @@ Win a Survival arena in online co-op (not yet available)
 
 Kill 250 enemies in one Survival run
 = Убейте 250 врагов за один забег
-
-Start game
-= Начать игру
 
 Load game
 = Загрузить игру

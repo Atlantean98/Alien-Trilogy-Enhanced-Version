@@ -1,6 +1,6 @@
 // Host adapter kept out of the original single-player simulation routines.
 class ExplorerCoopRuntime {
- friend class SplitScreen; // ExplorerSplitScreen.inc
+ friend class SplitScreen;friend class VersusReplica; // ExplorerSplitScreen.inc
  using Connection=trilogy::coop::Connection;using Writer=trilogy::coop::Writer;using Reader=trilogy::coop::Reader;
  using Input=trilogy::coop::PlayerInput;using Phase=trilogy::coop::Phase;
  Scene& s;
@@ -8,21 +8,36 @@ class ExplorerCoopRuntime {
   WorldPlayerState world{};PlayerMovementState movement{};Vec3s previous{};double swayPhase{},previousSwayPhase{},swayAmount{},previousSwayAmount{};unsigned short eyeBobPhase{};int eyeBob{},previousEyeBob{},eyeSway{},previousEyeSway{};   /* each player's own head bob and sway */ExplorerHud hud;ExplorerPickups pickups;
   std::vector<unsigned char> personal;ExplorerEnemies::AttachmentState attachment{};
   std::wstring notice;unsigned noticeTicks{},action{},muzzle{},footstep{};int yaw{},pitch{};
+  double damageFlash{},previousDamageFlash{};int flashHealth=-1,flashArmor=-1;   /* each player's own red edge: shared, it compared one player's health with another's and never faded */
   std::array<unsigned char,50> entry{};unsigned entryWeapon{};
   std::map<unsigned,unsigned> pickupIds;
  };
- std::array<Slot,2> slots;
+ std::array<Slot,trilogy::coop::MaxPlayers> slots;
+ // Players: 0 is this PC (the host); in co-op and split-screen 1 is the other. An online Deathmatch host
+ // (connection.multiHost) takes up to 7 guests, each player number its guest slot. present: who is in this game.
+ std::array<bool,trilogy::coop::MaxPlayers> present{true,true};
+ std::array<bool,trilogy::coop::MaxPlayers> guestIn{},guestReady{};   /* a Deathmatch host's guests: build checked (Hello), and Ready */
+ std::array<unsigned,trilogy::coop::MaxPlayers> lastInputs{};unsigned& lastInput=lastInputs[1];
+ std::array<double,trilogy::coop::MaxPlayers> inputTokens{};
+ std::array<ULONGLONG,trilogy::coop::MaxPlayers> lastRemotes{};ULONGLONG& lastRemote=lastRemotes[1];
+ std::array<Input,trilogy::coop::MaxPlayers> remotes{};Input& remote=remotes[1];
+ std::array<std::vector<unsigned char>,trilogy::coop::MaxPlayers> memorySent,lightsSent;   /* what each guest has */
+ struct Seat {unsigned id,ready,team;std::wstring name;unsigned exp=0,character=0;};std::vector<Seat> seats;   /* a Deathmatch lobby's players, as a guest sees them */
+ std::vector<unsigned> ids()const{std::vector<unsigned> r;for(unsigned id=0;id<present.size();++id)if(present[id])r.push_back(id);return r;}
+ bool testMulti=false;   /* self-test: a Deathmatch host without the connection */
+ bool multi()const{return testMulti||connection.multiHost();}
  std::vector<std::pair<unsigned,unsigned>> ranges;
- unsigned selected=0,epoch=0,receivedEpoch=0,sequence=0,lastInput=0,ticks=0,fade=0,pickupSerial=128;
+ unsigned selected=0,epoch=0,receivedEpoch=0,sequence=0,ticks=0,fade=0,pickupSerial=128;double arriveClock=0;   /* the level's start fade-in, at 30 steps a second on every PC */
  bool helloSent=false,compatible=false,ready=false,running=false,passed=false,finished=false;
  bool pendingFire=false;bool suppressed=false;unsigned savedFlags=0;int projectileOwner=-1;
- double accumulator=0,snapshotClock=0,replicaAge=0;unsigned pendingWeapon=~0u,pendingWeaponSequence=0,serverWeapon=0;ULONGLONG lastRemote=0;
- Input remote{};double inputTokens=64;ULONGLONG tokenAt=0;
+ double accumulator=0,snapshotClock=0,replicaAge=0;unsigned pendingWeapon=~0u,pendingWeaponSequence=0,serverWeapon=0;
+ ULONGLONG tokenAt=0;
  std::map<unsigned,unsigned> owners,queenShooter;
  std::map<unsigned,std::pair<int,unsigned>> enemyBefore;
  struct Sound {unsigned slot,weapon,player;int x,z;};std::vector<Sound> sounds;
+ unsigned guestFlameHold=0,guestFlameVolume=0;   /* a guest's own flamethrower loop: its hold and level */
  std::set<unsigned> tags;
- std::vector<unsigned char> memorySent,memoryReceived,lightsSent,lightsReceived;
+ std::vector<unsigned char> memoryReceived,lightsReceived;
  std::uint64_t fingerprint=0;
  static std::wstring wide(const std::string& text){return {text.begin(),text.end()};}
  static std::string narrow(const std::wstring& text){return {text.begin(),text.end()};}
@@ -51,10 +66,11 @@ class ExplorerCoopRuntime {
   initialisePlayers(true);
   remote={};remote.yaw=s.yaw&4095;lastRemote=GetTickCount64();
   running=true;finished=false;phase=Phase::Playing;fade=0;++epoch;
-  memorySent.clear();lightsSent.clear();snapshotClock=1;
+  for(auto& sent:memorySent)sent.clear();for(auto& sent:lightsSent)sent.clear();snapshotClock=1;
   sound(explorer_survival::kQueenHiss,false,s.player.position[0],s.player.position[2]);
  }
- fs::path findLevel(const std::string& code){for(auto& file:s.physicalLevels)if(file.stem()=="L"+code+"LEV")return file;throw std::runtime_error("Co-op mission is not installed");}
+ fs::path levelOverride;   /* split-screen Deathmatch: the map to load for code "pvp" */
+ fs::path findLevel(const std::string& code){if(!levelOverride.empty()&&(code=="pvp"||levelOverride.stem()=="L"+code+"LEV"))return levelOverride;for(auto& file:s.physicalLevels)if(file.stem()=="L"+code+"LEV")return file;throw std::runtime_error("Co-op mission is not installed");}
  std::uint64_t buildFingerprint(){
   if(fingerprint)return fingerprint;std::uint64_t hash=1469598103934665603ull;
   auto add=[&](const fs::path& path){std::ifstream f(path,std::ios::binary);if(!f)throw std::runtime_error("Co-op build/data check could not read installed file");std::array<char,65536> block;while(f){f.read(block.data(),block.size());for(std::streamsize i=0;i<f.gcount();++i){hash^=static_cast<unsigned char>(block[i]);hash*=1099511628211ull;}}};
@@ -73,22 +89,22 @@ class ExplorerCoopRuntime {
  void personalIn(const Slot& slot){size_t offset=0;for(auto [address,count]:ranges){std::copy_n(slot.personal.begin()+offset,count,s.memory.begin()+address);offset+=count;}}
  void capture(){
   auto& slot=slots[selected];s.player.health=s.mem().w(0xa0ab8);slot.world=s.player;slot.movement=s.acceleration;slot.previous=s.previousPosition;slot.swayPhase=s.swayPhase;slot.previousSwayPhase=s.previousSwayPhase;slot.swayAmount=s.swayAmount;slot.previousSwayAmount=s.previousSwayAmount;slot.eyeBobPhase=s.eyeBobPhase;slot.eyeBob=s.eyeBob;slot.previousEyeBob=s.previousEyeBob;slot.eyeSway=s.eyeSway;slot.previousEyeSway=s.previousEyeSway;
-  slot.yaw=s.yaw;slot.pitch=s.pitch;slot.notice=s.notice;slot.noticeTicks=s.noticeTicks;slot.action=s.logic.playerAction();slot.attachment=s.enemies->attachmentState();slot.muzzle=s.muzzleTicks;slot.footstep=s.footstepClock;personalOut(slot);
+  slot.yaw=s.yaw;slot.pitch=s.pitch;slot.notice=s.notice;slot.noticeTicks=s.noticeTicks;slot.action=s.logic.playerAction();slot.attachment=s.enemies->attachmentState();slot.muzzle=s.muzzleTicks;slot.footstep=s.footstepClock;slot.damageFlash=s.damageFlash;slot.previousDamageFlash=s.previousDamageFlash;slot.flashHealth=s.flashHealth;slot.flashArmor=s.flashArmor;personalOut(slot);
   auto& marine=s.coopMarines[selected];marine.position=s.player.position;marine.yaw=s.yaw;marine.health=s.player.health;marine.armor=s.mem().w(0xa0aba);marine.weapon=s.hud.selected();
  }
  void activate(unsigned id){
   if(id==selected)return;capture();std::swap(s.hud,slots[selected].hud);std::swap(s.pickups,slots[selected].pickups);
   selected=id;s.coopActor=id;auto& slot=slots[id];std::swap(s.hud,slot.hud);std::swap(s.pickups,slot.pickups);personalIn(slot);
-  s.player=slot.world;s.acceleration=slot.movement;s.previousPosition=slot.previous;s.swayPhase=slot.swayPhase;s.previousSwayPhase=slot.previousSwayPhase;s.swayAmount=slot.swayAmount;s.previousSwayAmount=slot.previousSwayAmount;s.eyeBobPhase=slot.eyeBobPhase;s.eyeBob=slot.eyeBob;s.previousEyeBob=slot.previousEyeBob;s.eyeSway=slot.eyeSway;s.previousEyeSway=slot.previousEyeSway;s.yaw=slot.yaw;s.pitch=slot.pitch;s.notice=slot.notice;s.noticeTicks=slot.noticeTicks;s.muzzleTicks=slot.muzzle;s.footstepClock=slot.footstep;s.logic.playerAction(slot.action);s.enemies->attachmentState(slot.attachment);
+  s.player=slot.world;s.acceleration=slot.movement;s.previousPosition=slot.previous;s.swayPhase=slot.swayPhase;s.previousSwayPhase=slot.previousSwayPhase;s.swayAmount=slot.swayAmount;s.previousSwayAmount=slot.previousSwayAmount;s.eyeBobPhase=slot.eyeBobPhase;s.eyeBob=slot.eyeBob;s.previousEyeBob=slot.previousEyeBob;s.eyeSway=slot.eyeSway;s.previousEyeSway=slot.previousEyeSway;s.yaw=slot.yaw;s.pitch=slot.pitch;s.notice=slot.notice;s.noticeTicks=slot.noticeTicks;s.muzzleTicks=slot.muzzle;s.footstepClock=slot.footstep;s.damageFlash=slot.damageFlash;s.previousDamageFlash=slot.previousDamageFlash;s.flashHealth=slot.flashHealth;s.flashArmor=slot.flashArmor;s.logic.playerAction(slot.action);s.enemies->attachmentState(slot.attachment);
  }
- unsigned nearest(int x,int z){capture();unsigned best=selected;std::int64_t distance=INT64_MAX;for(unsigned id=0;id<2;++id){auto& p=s.coopMarines[id];if(!p.health)continue;auto dx=std::int64_t(p.position[0])-x,dz=std::int64_t(p.position[2])-z;auto d=dx*dx+dz*dz;if(d<distance){distance=d;best=id;}}return best;}
+ unsigned nearest(int x,int z){capture();unsigned best=selected;std::int64_t distance=INT64_MAX;for(unsigned id:ids()){auto& p=s.coopMarines[id];if(!p.health)continue;auto dx=std::int64_t(p.position[0])-x,dz=std::int64_t(p.position[2])-z;auto d=dx*dx+dz*dz;if(d<distance){distance=d;best=id;}}return best;}
  void eachPickup(const std::function<void()>& fn){
   unsigned original=selected,id=++pickupSerial;
-  for(unsigned player=0;player<2;++player){activate(player);auto before=s.pickups.active();fn();for(auto p:s.pickups.active())if(std::find(before.begin(),before.end(),p)==before.end())slots[player].pickupIds[p]=id;capture();}
+  for(unsigned player:ids()){activate(player);auto before=s.pickups.active();fn();for(auto p:s.pickups.active())if(std::find(before.begin(),before.end(),p)==before.end())slots[player].pickupIds[p]=id;capture();}
   activate(original);
  }
  void rememberEnemies(){enemyBefore.clear();auto m=s.mem();for(auto e:s.enemies->active())enemyBefore[e]={m.s(e+0x58),m.b(e+0x74)};}
- void scoreDeaths(unsigned owner){auto m=s.mem();for(auto [e,old]:enemyBefore)if(old.first>0&&m.s(e+0x58)<=0&&old.second!=10&&old.second<=14){using Event=trilogy::coop::TeamScore::Event;s.coopScore.award(owner,old.second==7?Event::QueenKill:old.second==1?Event::EggKill:Event::AlienKill);}enemyBefore.clear();}
+ void scoreDeaths(unsigned owner){if(owner>=2){enemyBefore.clear();return;}auto m=s.mem();for(auto [e,old]:enemyBefore)if(old.first>0&&m.s(e+0x58)<=0&&old.second!=10&&old.second<=14){using Event=trilogy::coop::TeamScore::Event;s.coopScore.award(owner,old.second==7?Event::QueenKill:old.second==1?Event::EggKill:Event::AlienKill);}enemyBefore.clear();}
  void sound(unsigned slot,bool weapon,int x,int z){if(sounds.size()<64)sounds.push_back({slot,unsigned(weapon),selected,x,z});}
  void hooks(){
   s.coopSound=[this](unsigned slot,bool weapon){sound(slot,weapon,s.player.position[0],s.player.position[2]);};
@@ -97,12 +113,12 @@ class ExplorerCoopRuntime {
   s.objects.sound=s.logic.sound=worldSound;s.pickups.sound=pickupSound;
   s.objects.soundAt=[this](unsigned slot,int x,int z){sound(slot,false,x,z);s.audio->playAt(slot,float(x),float(z));};
   s.logic.liftSound=[this](unsigned slot,int x,int z,bool loudest){sound(slot,false,x,z);s.audio->playAt(slot|(loudest?ExplorerAudio::Loudest:0),float(x),float(z));};
-  slots[1-selected].pickups.sound=pickupSound;
+  for(unsigned id:ids())if(id!=selected)slots[id].pickups.sound=pickupSound;
   s.enemies->sound=[this](unsigned slot,unsigned entity){auto m=s.mem();int x=s.player.position[0],z=s.player.position[2];if(entity>=0x300000&&entity<0x300000+128*208){x=m.s(entity);z=m.s(entity+4);}sound(slot,false,x,z);s.audio->playAt(slot,float(x),float(z));};
   s.enemies->explosion=[this](int x,int y,int z){s.objects.effects.push_back({x,y,z,0,true});sound(41,false,x,z);s.audio->playAt(41,float(x),float(z));};   // 41 plays on the loud curve (0x80024890)
   s.enemies->coopEmitted=[this](unsigned p){owners[p]=selected;};
   s.enemies->coopTarget=[this](unsigned e){
-   capture();for(unsigned id=0;id<2;++id)if(slots[id].attachment.entity==e){activate(id);return;}
+   capture();for(unsigned id:ids())if(slots[id].attachment.entity==e){activate(id);return;}
    auto m=s.mem();activate(nearest(m.s(e),m.s(e+4)));
   };
   s.enemies->coopProjectile=[this](unsigned p,bool before){
@@ -132,31 +148,35 @@ class ExplorerCoopRuntime {
   selected=0;s.coopActor=0;slots={};s.yaw&=4095;s.beginCoopPlayers(!survival());ranges={{0xa0a00,0xe2},{0xa0ae4,2},{0xa0b30,4},{0xa0ba0,0x20},{0x31d000,0x50},{0x31e000,128},{0x22d3a8,2},{0x2368f8,24},{0x236a3a,2},{0x340000,0x3100},{0x236c34,0x1c},{0x9c994,0x36}};
   auto m=s.mem();ranges.push_back({m.d(0x236c34),unsigned(m.w(0x236c4c))*8});
   if(!fresh)s.inventory(carry[0],weapons[0]);
-  slots[1].hud=s.hud;slots[1].pickups=s.pickups;capture();slots[0].entry=s.inventory();slots[0].entryWeapon=s.hud.selected();
-  slots[1].world=slots[0].world;slots[1].previous=slots[0].previous;slots[1].movement=slots[0].movement;slots[1].personal=slots[0].personal;slots[1].yaw=s.yaw;slots[1].pitch=s.pitch;
-  for(auto p:s.pickups.active())slots[0].pickupIds[p]=slots[1].pickupIds[p]=(p-0x340000)/48+1;
-  activate(1);if(!fresh)s.inventory(carry[1],weapons[1]);slots[1].entry=s.inventory();slots[1].entryWeapon=s.hud.selected();capture();activate(0);
+  auto others=ids();others.erase(std::remove(others.begin(),others.end(),0u),others.end());
+  for(unsigned id:others){slots[id].hud=s.hud;slots[id].pickups=s.pickups;}capture();slots[0].entry=s.inventory();slots[0].entryWeapon=s.hud.selected();
+  for(unsigned id:others){slots[id].world=slots[0].world;slots[id].previous=slots[0].previous;slots[id].movement=slots[0].movement;slots[id].personal=slots[0].personal;slots[id].yaw=s.yaw;slots[id].pitch=s.pitch;}
+  for(auto p:s.pickups.active())for(unsigned id:ids())slots[id].pickupIds[p]=(p-0x340000)/48+1;
+  for(unsigned id:others){activate(id);if(!fresh&&id<2)s.inventory(carry[id],weapons[id]);slots[id].entry=s.inventory();slots[id].entryWeapon=s.hud.selected();capture();}activate(0);
+  for(unsigned id=0;id<present.size();++id)if(!present[id])s.coopMarines[id].health=0;   /* nobody in that place */
   tags.clear();owners.clear();queenShooter.clear();pickupSerial=128;s.coopRecovery={};hooks();s.coopLocal=0;s.coopGame=s.menu.coopSession=true;s.menu.coopHost=true;s.menu.difficultyLocked=true;s.menu.hasGame=true;
  }
  void newLevel(const std::string& code,bool fresh,bool retry=false){
   std::array<std::array<unsigned char,50>,2> carry{};std::array<unsigned,2> weapons{};
   auto score=s.coopScore;
   if(running&&connection.connected()){phase=Phase::Briefing;s.mission.briefing=true;snapshot();connection.poll();}
-  if(running)for(unsigned id=0;id<2;++id){activate(id);carry[id]=retry?slots[id].entry:s.inventory();weapons[id]=retry?slots[id].entryWeapon:s.hud.selected();}
+  if(running)for(unsigned id:ids())if(id<2){activate(id);carry[id]=retry?slots[id].entry:s.inventory();weapons[id]=retry?slots[id].entryWeapon:s.hud.selected();}
   if(running)activate(0);s.coopGame=true;survivalMode=0;s.level=findLevel(code);s.difficulty=s.menu.coopDifficulty;s.load();initialisePlayers(fresh,carry,weapons);if(!fresh)s.coopScore=score;
-  remote={};remote.yaw=s.yaw&4095;lastRemote=GetTickCount64();running=true;finished=false;phase=Phase::Briefing;s.mission.briefing=true;s.menu.open=false;s.briefingRevealed=false;s.briefingStarted=GetTickCount64();fade=0;epoch++;memorySent.clear();lightsSent.clear();snapshotClock=1;
+  remote={};remote.yaw=s.yaw&4095;lastRemote=GetTickCount64();running=true;finished=false;phase=Phase::Briefing;s.mission.briefing=true;s.menu.open=false;s.briefingRevealed=false;s.briefingStarted=GetTickCount64();fade=0;epoch++;for(auto& sent:memorySent)sent.clear();for(auto& sent:lightsSent)sent.clear();snapshotClock=1;
  }
  std::vector<unsigned> projectiles(){std::vector<unsigned> result;auto m=s.mem();for(unsigned p=m.d(0x236300);p;p=m.d(p+36)){if(result.size()>=256)throw std::runtime_error("Too many co-op projectiles");result.push_back(p);}return result;}
  void playerStep(unsigned id,const Input& input,bool world,bool enemies){
   activate(id);auto m=s.mem();auto beforePickups=s.pickups.active();std::map<unsigned,unsigned> kinds;for(auto p:beforePickups)kinds[p]=m.b(p+32);
   auto beforeProjectiles=projectiles();s.yaw=input.yaw;s.pitch=input.pitch;if(input.weapon!=s.hud.selected())s.hud.select(input.weapon);
   s.coopRestore=[this,id](){activate(id);};s.coopWorld=world;s.coopEnemyPass=enemies;s.useRequested=(input.buttons&trilogy::coop::Use)!=0;s.grenadeRequested=(input.buttons&trilogy::coop::Grenade)!=0;s.firing=(input.buttons&trilogy::coop::Fire)!=0;
-  auto wasAlive=s.player.health;s.coopDriving=true;s.tick(input.forward/1000.,input.strafe/1000.,(input.buttons&trilogy::coop::Sprint)!=0);s.coopDriving=false;
+  double strafe=input.strafe/1000.;
+  if(s.coopVersus&&!localSplit){auto& now=strafeNow[id%strafeNow.size()];now+=std::clamp(strafe-now,-StrafeRate,StrafeRate);strafe=now;}   /* online Deathmatch: sideways speed builds a quarter a tick, so A/D spamming drifts through the middle (playtest 2026-12-20: like Halo 3, not CS 1.6) */
+  auto wasAlive=s.player.health;s.coopDriving=true;s.tick(input.forward/1000.,strafe,(input.buttons&trilogy::coop::Sprint)!=0);s.coopDriving=false;
   // Enemy task targeting may have changed the active player. Restore this
   // player's context before reading their pickup results or playing their gun.
   capture();activate(id);auto after=s.pickups.active();
   for(auto p:beforePickups)if(std::find(after.begin(),after.end(),p)==after.end()){
-   s.coopScore.award(id,trilogy::coop::TeamScore::Event::Pickup);if(splitCollected)splitCollected(id,p,kinds[p]);if(kinds[p]==15)tags.insert(slots[id].pickupIds[p]);
+   if(id<2)s.coopScore.award(id,trilogy::coop::TeamScore::Event::Pickup);if(splitCollected)splitCollected(id,p,kinds[p]);if(kinds[p]==15)tags.insert(slots[id].pickupIds[p]);
   }m.w(0xa0ae2,unsigned(tags.size()));
   for(auto it=owners.begin();it!=owners.end();){auto live=projectiles();if(std::find(live.begin(),live.end(),it->first)==live.end())it=owners.erase(it);else ++it;}
 
@@ -164,11 +184,11 @@ class ExplorerCoopRuntime {
  }
  void respawn(unsigned id){
   activate(id);auto survivor=s.coopMarines[1-id];s.player.position=survivor.position;s.player.currentCell=s.grid.index(unsigned(int(survivor.position[0])+s.player.originX),unsigned(int(survivor.position[2])+s.player.originZ));s.acceleration.speed=0;s.yaw=survivor.yaw;
-  auto m=s.mem();s.player.health=100;m.w(0xa0ab8,100);m.w(0xa0aba,0);m.w(0xa0ae4,90);m.b(0xa0ab5,m.b(0xa0ab5)&254);s.enemies->attachmentState({});s.notice=L"Respawned beside teammate";s.noticeTicks=90;capture();
+  auto m=s.mem();{const unsigned cell=m.d(0xa0c40)+s.player.currentCell*16;m.d(0xa0ab0,cell);}s.player.health=100;m.w(0xa0ab8,100);m.w(0xa0aba,0);m.w(0xa0ae4,90);m.b(0xa0ab5,m.b(0xa0ab5)&254);s.enemies->attachmentState({});s.notice=L"Respawned beside teammate";s.noticeTicks=90;capture();
  }
  void lobby(){if(splitLobby){splitLobby();return;}
   s.finishReplayRecording();
-  if(running)activate(0);if(survival()){g_survival={};s.level=findLevel("111");}s.coopSurvivalPickup={};survivalMode=0;running=false;phase=Phase::Lobby;ready=false;s.coopGame=false;s.coopExit={};s.coopDriving=false;s.enemies->coopTarget={};s.enemies->coopProjectile={};s.enemies->coopEmitted={};s.menu.show(false);s.menu.coopSession=true;s.menu.coopHost=connection.hosting();s.menu.page="coop-lobby";s.menu.coopReady=false;s.menu.coopStatus=L"Back in lobby. Host can start a new run.";s.audio->pause(false);snapshotClock=1;
+  if(running)activate(0);if(survival()){g_survival={};s.level=findLevel("111");}s.coopSurvivalPickup={};survivalMode=0;running=false;phase=Phase::Lobby;ready=false;guestReady.fill(false);s.coopGame=false;s.coopExit={};s.coopDriving=false;s.enemies->coopTarget={};s.enemies->coopProjectile={};s.enemies->coopEmitted={};s.menu.show(false);s.menu.coopSession=true;s.menu.coopHost=connection.hosting();s.menu.page="coop-lobby";s.menu.coopReady=false;s.menu.coopStatus=L"Back in lobby. Host can start a new run.";s.audio->pause(false);snapshotClock=1;if(afterLobby)afterLobby();
  }
  bool extract(){
   if(phase!=Phase::Playing)return true;capture();auto& a=s.coopMarines[0];auto& b=s.coopMarines[1];
@@ -181,14 +201,17 @@ class ExplorerCoopRuntime {
    if(survival()&&g_survival.introTicks){
     explorerSurvivalTick(s);s.recordReplayFrame();return;
    }
-   auto old=s.coopMarines;Input guest=remote;if(GetTickCount64()-lastRemote>400){guest.buttons=0;guest.forward=guest.strafe=0;}
+   auto old=s.coopMarines;auto inputOf=[&](unsigned id){if(!id)return local;Input in=remotes[id];if(GetTickCount64()-lastRemotes[id]>400){in.buttons=0;in.forward=in.strafe=0;}return in;};
    // The world and original task queue run once; inventories/pickups/movement run once per player.
-   unsigned worldPlayer=s.coopMarines[0].health?0:1;
-   if(s.coopMarines[0].health)playerStep(0,local,worldPlayer==0,false);if(phase==Phase::Playing&&s.coopMarines[1].health)playerStep(1,guest,worldPlayer==1,false);
-   if(!running)return;for(unsigned id=0;id<2;++id){activate(id);auto m=s.mem();if(m.w(0xa0b30))m.w(0xa0b30,m.w(0xa0b30)-1);capture();}
+   unsigned worldPlayer=1;for(unsigned id:ids())if(s.coopMarines[id].health){worldPlayer=id;break;}
+   for(unsigned id:ids())if(phase==Phase::Playing&&s.coopMarines[id].health)playerStep(id,inputOf(id),worldPlayer==id,false);
+   if(!running)return;
+   {std::vector<unsigned> standing,fallen;const unsigned base=s.mem().d(0xa0c40),end=base+unsigned(s.cells.size())*16;
+    for(unsigned id:ids()){activate(id);auto m=s.mem();if(m.w(0xa0b30))m.w(0xa0b30,m.w(0xa0b30)-1);const unsigned cell=base+s.player.currentCell*16;if(cell>=base&&cell<end&&!((cell-base)%16))(s.coopMarines[id].health?standing:fallen).push_back(cell);if(!s.coopMarines[id].health){s.previousDamageFlash=s.damageFlash;s.damageFlash*=.82;if(s.damageFlash<.01)s.damageFlash=0;}capture();}
+    auto m=s.mem();for(auto cell:fallen)if(m.b(cell+12)==255)m.b(cell+12,0);for(auto cell:standing)m.b(cell+12,255);}   /* the square a player stands on blocks others (the original marks it 255); a fallen player's must not */
    if(phase==Phase::Playing){capture();s.enemies->tick(s.player.position,s.player.health);capture();}
    std::vector<trilogy::coop::Recovery::Threat> threats;auto m=s.mem();for(auto e:s.enemies->active())if(m.s(e+0x58)>0&&m.b(e+0x74)!=10)threats.push_back({{short(m.s(e)),short(m.s(e+2)),short(m.s(e+4))},true});
-   for(unsigned id=0;id<2;++id)if(old[id].health&&!s.coopMarines[id].health)s.coopScore.award(id,trilogy::coop::TeamScore::Event::Death);
+   for(unsigned id:ids())if(id<2&&old[id].health&&!s.coopMarines[id].health)s.coopScore.award(id,trilogy::coop::TeamScore::Event::Death);
    using Action=trilogy::coop::Recovery::Action;auto action=splitDeathRule?splitDeathRule():s.coopRecovery.tick(s.coopMarines,threats);
    if(survival())for(unsigned id=0;id<2;++id)if(old[id].health&&!s.coopMarines[id].health)++g_survival.deaths;
    if(action==Action::ReturnToLobby){if(survival()){activate(0);explorerSurvivalFinish(s,false);}lobby();return;}if(action==Action::RespawnHost||action==Action::RespawnGuest){
@@ -228,27 +251,31 @@ class ExplorerCoopRuntime {
   s.enemies->active();s.pickups.active();
  }
  void snapshot(){
-  if(!compatible||!connection.connected()||connection.queuedBytes()>512*1024)return;
-  auto w=encode();connection.send(trilogy::coop::Snapshot,w.data);
+  if(!connection.connected()||connection.queuedBytes()>512*1024)return;
+  if(multi()){for(unsigned id=1;id<guestIn.size();++id)if(guestIn[id]&&(!running||present[id])){auto w=encode(id);connection.send(trilogy::coop::Snapshot,w.data,id);}sounds.clear();return;}   /* each guest sees through their own eyes */
+  if(!compatible)return;
+  auto w=encode();connection.send(trilogy::coop::Snapshot,w.data);sounds.clear();
  }
- Writer encode(){
-  Writer w;w.pod(epoch);w.pod(unsigned(phase));w.pod(unsigned(running));w.pod(unsigned(ready));w.pod(s.menu.coopDifficulty);w.pod(lastInput);w.pod(s.coopScore);w.pod(s.coopMarines);
+ Writer encode(unsigned viewer=1){
+  Writer w;w.pod(viewer);w.pod(epoch);w.pod(unsigned(phase));w.pod(unsigned(running));w.pod(unsigned(multi()?viewer<guestReady.size()&&guestReady[viewer]:ready));w.pod(s.menu.coopDifficulty);   /* online Deathmatch: each guest their own readiness (it had sent the host's, so a guest's Ready never showed and could not be taken back) */
+ w.pod(lastInputs[viewer]);w.pod(s.coopScore);w.pod(s.coopMarines);
   w.pod(running?survivalMode:s.menu.coopMode);w.pod(running?arena:s.menu.survivalArena);w.pod(g_survival.wave);w.pod(g_survival.alive);w.pod(g_survival.lives);w.pod(g_survival.introTicks);w.pod(g_survival.breakTicks);w.pod(g_survival.baseScore);
-  w.text(running?s.mission.sourceCode:std::string());w.text((phase==Phase::Results||phase==Phase::Finished)?s.menu.page:std::string());w.pod(s.menu.selection);w.pod(unsigned(s.menu.resultsReady()));w.pod(s.menu.resultPercent);w.pod(unsigned(passed));w.pod(unsigned(finished));w.pod(unsigned(s.briefingRevealed));w.list(sounds);sounds.clear();
+  w.text(running?s.mission.sourceCode:std::string());w.text((phase==Phase::Results||phase==Phase::Finished)?s.menu.page:std::string());w.pod(s.menu.selection);w.pod(unsigned(s.menu.resultsReady()));w.pod(s.menu.resultPercent);w.pod(unsigned(passed));w.pod(unsigned(finished));w.pod(unsigned(s.briefingRevealed));w.list(sounds);if(versusEncode)versusEncode(w,viewer);else w.pod(0u);rosterOut(w);
   if(running){
-   unsigned original=selected;activate(1);w.pod(s.player);w.pod(s.hud.networkState());w.pod(s.enemies->attachmentState());w.pod(s.steps);w.pod(s.mission.remaining);w.pod(s.exitFadeTicks);w.pod(s.muzzleTicks);text(w,s.notice);w.pod(s.noticeTicks);w.pod(s.yaw);w.pod(s.pitch);w.pod(unsigned(s.pickups.networkMessages().size()));for(auto& message:s.pickups.networkMessages()){text(w,message.text);w.pod(message.length);w.pod(message.age);}
+   unsigned original=selected;activate(viewer);w.pod(s.player);w.pod(s.hud.networkState());w.pod(s.enemies->attachmentState());w.pod(s.steps);w.pod(s.mission.remaining);w.pod(s.exitFadeTicks);w.pod(s.muzzleTicks);text(w,s.notice);w.pod(s.noticeTicks);w.pod(s.yaw);w.pod(s.pitch);w.pod(unsigned(s.pickups.networkMessages().size()));for(auto& message:s.pickups.networkMessages()){text(w,message.text);w.pod(message.length);w.pod(message.age);}
    w.pod(unsigned(s.doors.entries.size()));for(auto& d:s.doors.entries){w.pod(d.amount);w.pod(d.previous);w.pod(d.lock);w.pod(d.remaining);w.pod(unsigned(d.target));}
    w.list(s.logic.lifts);w.list(s.objects.networkRemoved());w.list(s.objects.effects);w.list(s.animatedTextures);w.pod(s.lighting.phase);w.pod(s.lighting.remaining);w.pod(s.lighting.elapsed);
-   auto records=s.ps1Lighting.networkRecords();trilogy::coop::delta(w,{reinterpret_cast<const unsigned char*>(records.data()),records.size()*28},lightsSent);
-   trilogy::coop::delta(w,s.memory,memorySent);activate(original);
+   auto records=s.ps1Lighting.networkRecords();trilogy::coop::delta(w,{reinterpret_cast<const unsigned char*>(records.data()),records.size()*28},lightsSent[viewer]);
+   trilogy::coop::delta(w,s.memory,memorySent[viewer]);activate(original);
   }
   return w;
  }
  void replica(Reader& r){
+  const auto viewer=r.pod<unsigned>();if(viewer<1||viewer>=trilogy::coop::MaxPlayers)throw std::runtime_error("Invalid co-op player number");s.coopLocal=viewer;
   auto incomingEpoch=r.pod<unsigned>(),incomingPhase=r.pod<unsigned>(),hasWorld=r.pod<unsigned>(),isReady=r.pod<unsigned>(),difficulty=r.pod<unsigned>();
   if(incomingPhase>unsigned(Phase::Finished)||hasWorld>1||difficulty>2||isReady>1)throw std::runtime_error("Invalid co-op session state");
-  auto acknowledgedInput=r.pod<unsigned>();auto score=r.pod<trilogy::coop::TeamScore>();auto marines=r.pod<std::array<trilogy::coop::Marine,2>>();auto mode=r.pod<unsigned>(),map=r.pod<unsigned>(),wave=r.pod<unsigned>(),alive=r.pod<unsigned>(),lives=r.pod<unsigned>(),intro=r.pod<unsigned>(),countdown=r.pod<unsigned>();auto survivalScore=r.pod<std::uint64_t>();auto code=r.text(),page=r.text();auto selection=r.pod<unsigned>(),revealed=r.pod<unsigned>();auto percent=r.pod<std::array<unsigned,3>>();auto success=r.pod<unsigned>(),done=r.pod<unsigned>(),briefing=r.pod<unsigned>();auto soundEvents=r.list<Sound>(64);
-  if(mode>2||map>=std::size(SurvivalArenaNames)||wave>10||alive>128||lives>5||intro>100||countdown>3000)throw std::runtime_error("Invalid co-op Survival state");
+  auto acknowledgedInput=r.pod<unsigned>();auto score=r.pod<trilogy::coop::TeamScore>();auto marines=r.pod<decltype(s.coopMarines)>();auto mode=r.pod<unsigned>(),map=r.pod<unsigned>(),wave=r.pod<unsigned>(),alive=r.pod<unsigned>(),lives=r.pod<unsigned>(),intro=r.pod<unsigned>(),countdown=r.pod<unsigned>();auto survivalScore=r.pod<std::uint64_t>();auto code=r.text(),page=r.text();auto selection=r.pod<unsigned>(),revealed=r.pod<unsigned>();auto percent=r.pod<std::array<unsigned,3>>();auto success=r.pod<unsigned>(),done=r.pod<unsigned>(),briefing=r.pod<unsigned>();auto soundEvents=r.list<Sound>(64);if(versusDecode)versusDecode(r);else if(r.pod<unsigned>())throw std::runtime_error("Unexpected Deathmatch state");rosterIn(r,viewer);
+  if(mode>4||map>=std::size(SurvivalArenaNames)||wave>10||alive>128||lives>5||intro>100||countdown>3000)throw std::runtime_error("Invalid co-op Survival state");
   if(score.total<0||score.total>999999999||selection>20||revealed>1||success>1||done>1||briefing>1||std::any_of(percent.begin(),percent.end(),[](unsigned v){return v>100;}))throw std::runtime_error("Invalid co-op assessment");
   if(page!=""&&page!="results"&&page!="coop-results"&&page!="coop-scores")throw std::runtime_error("Invalid host menu");
   for(auto& marine:marines)if(marine.health>65535||marine.armor>65535||marine.weapon>4||marine.yaw<0||marine.yaw>4095)throw std::runtime_error("Invalid co-op player summary");
@@ -284,16 +311,80 @@ class ExplorerCoopRuntime {
    s.previousPosition=s.player.position;s.player=world;s.hud.networkState(hud);serverWeapon=hud.selected;
    if(changed||int(acknowledgedInput-pendingWeaponSequence)>=0)pendingWeapon=~0u;
    if(pendingWeapon!=~0u&&s.hud.owns(pendingWeapon))s.hud.select(pendingWeapon);else std::copy_n(memoryReceived.begin()+0x31d000,0x50,s.memory.begin()+0x31d000);s.pickups.networkMessages(messages);s.enemies->attachmentState(attachment);s.steps=steps;s.mission.remaining=remaining;s.exitFadeTicks=fade;s.exitFading=phase==Phase::Extracting;s.muzzleTicks=muzzle;s.notice=notice;s.noticeTicks=noticeTicks;
-   if(changed||!s.coopMarines[1].health||phase!=Phase::Playing){s.yaw=yaw;s.pitch=pitch;}
+   if(changed||!marines[viewer].health||phase!=Phase::Playing){s.yaw=yaw;s.pitch=pitch;}
    for(unsigned i=0;i<s.cells.size();++i)for(unsigned j=0;j<16;++j)s.cells[i].bytes[j]=s.mem().b(gridBase+i*16+j);
    s.mission.briefing=phase==Phase::Briefing;s.mission.complete=phase==Phase::Results||phase==Phase::Finished;s.briefingRevealed=briefing!=0;
-   s.menu.hasGame=true;s.coopGame=s.menu.coopSession=true;s.coopLocal=1;
+   s.menu.hasGame=true;s.coopGame=s.menu.coopSession=true;s.coopLocal=viewer;
    if(phase==Phase::Results||phase==Phase::Finished){s.menu.open=true;s.menu.page=page.empty()?"coop-results":page;s.menu.selection=selection;s.menu.resultPercent=percent;s.menu.resultsRevealed=revealed!=0;s.menu.assessmentPassed=success!=0;s.menu.coopFinished=done!=0;}
    else if(changed||s.menu.page=="coop-results"||s.menu.page=="results"||s.menu.page=="coop-lobby"||s.menu.page=="coop-scores")s.menu.open=false;
   }else{if(running)s.audio->pause(false);if(survival()){g_survival={};s.level=findLevel("111");}survivalMode=0;s.coopGame=false;s.mission.briefing=false;s.menu.hasGame=false;s.menu.open=true;s.menu.page="coop-lobby";}
-  s.audio->listener(float(s.player.position[0]),float(s.player.position[2]),float(s.yaw*2*Pi/4096));for(auto event:soundEvents){if((event.slot==ExplorerAudio::SupplyAlarm||event.slot==explorer_survival::kQueenHiss)&&survival()&&!event.weapon){s.audio->play(event.slot);continue;}if((event.slot==21||event.slot==22)&&!event.weapon){if(event.player==1)s.audio->play(event.slot,1.f);continue;}if(event.slot>255||event.weapon>1||event.player>1||std::abs(std::int64_t(event.x))>65536||std::abs(std::int64_t(event.z))>65536)throw std::runtime_error("Invalid co-op sound event");if(event.weapon&&event.player==1)s.audio->playWeapon(event.slot,event.slot==11);else s.audio->playAt(event.slot,float(event.x),float(event.z));}
+  s.audio->listener(float(s.player.position[0]),float(s.player.position[2]),float(s.yaw*2*Pi/4096));for(auto event:soundEvents){if((event.slot==ExplorerAudio::SupplyAlarm||event.slot==explorer_survival::kQueenHiss)&&survival()&&!event.weapon){s.audio->play(event.slot);continue;}if((event.slot==21||event.slot==22)&&!event.weapon){if(event.player==viewer)s.audio->play(event.slot,1.f);continue;}if(event.slot>255||event.weapon>1||event.player>=trilogy::coop::MaxPlayers||std::abs(std::int64_t(event.x))>65536||std::abs(std::int64_t(event.z))>65536)throw std::runtime_error("Invalid co-op sound event");if(event.weapon&&event.player==viewer){s.audio->playWeapon(event.slot,event.slot==11);if(event.slot==11){if(!guestFlameVolume)s.audio->weaponLoopGain(1);guestFlameHold=15;guestFlameVolume=0x2fff;}}else s.audio->playAt(event.slot,float(event.x),float(event.z));}
+  if(guestFlameVolume){if(s.hud.selected()==4&&guestFlameHold)--guestFlameHold;else guestFlameVolume=guestFlameVolume>300?guestFlameVolume-300:0;s.audio->weaponLoopGain(guestFlameVolume/12287.f);}   /* the guest's own flame loop fades as the host's does (ExplorerHud: held 15 ticks after the last flame, then down 300 a tick): it had played on for good */
   replicaAge=0;running=hasWorld!=0;s.coopScore=score;s.coopMarines=marines;s.menu.coopHost=false;if(!isHost()&&running&&phase==Phase::Extracting)s.recordReplayFrame();if(phase==Phase::Results||phase==Phase::Finished)s.finishReplayRecording();
-   s.menu.coopScoreText=(survival()&&phase==Phase::Finished?L"Survival victory\n":L"")+scores();r.end();
+   if(!s.coopVersus)s.menu.coopScoreText=(survival()&&phase==Phase::Finished?L"Survival victory\n":L"")+scores();r.end();
+ }
+ // ---- Online Deathmatch lobby: up to 8 players, each with a name, a team (Team Deathmatch) and Ready ----
+ void rosterOut(Writer& w){
+  const bool on=multi();w.pod(unsigned(on));if(!on)return;w.pod(s.menu.versusMap%10);w.pod(s.menu.versusLimit%4);
+  const auto* mine=explorer_service::find(s.menu.service,s.menu.playerNames[0]);
+  for(unsigned id=0;id<trilogy::coop::MaxPlayers;++id){const bool in=id==0||guestIn[id];w.pod(unsigned(in));if(!in)continue;w.pod(unsigned(id==0||guestReady[id]));w.pod(teams[id]);w.pod(id?characters[id]%3:s.menu.coopCharacter%3);w.pod(id?remoteExps[id]:mine?mine->exp:0u);w.text(explorer_service::utf8(id?remoteNames[id]:s.menu.playerNames[0]));}
+ }
+ void rosterIn(Reader& r,unsigned viewer){
+  const auto on=r.pod<unsigned>();if(on>1)throw std::runtime_error("Invalid Deathmatch lobby");seats.clear();if(!on)return;
+  const auto map=r.pod<unsigned>(),limit=r.pod<unsigned>();if(map>9||limit>3)throw std::runtime_error("Invalid Deathmatch lobby");s.menu.versusMap=map;s.menu.versusLimit=limit;
+  for(unsigned id=0;id<trilogy::coop::MaxPlayers;++id){
+   const auto in=r.pod<unsigned>();if(in>1)throw std::runtime_error("Invalid Deathmatch lobby");if(!in)continue;
+   const auto isReady=r.pod<unsigned>(),team=r.pod<unsigned>(),character=r.pod<unsigned>(),exp=std::min(r.pod<unsigned>(),100000000u);auto name=explorer_service::cleanName(explorer_service::wide(r.text()));
+   if(isReady>1||team>1||character>2)throw std::runtime_error("Invalid Deathmatch lobby");characters[id]=character;s.coopLooks[id]=character;if(!explorer_service::nameAllowed(name))name.clear();
+   teams[id]=team;if(id==viewer)s.menu.coopTeam=team;seats.push_back({id,isReady,team,name,exp,character});
+  }
+ }
+ std::wstring seatName(unsigned id,const std::wstring& name)const{return name.empty()?L"Player "+std::to_wstring(id+1):name;}
+ std::vector<Seat> roster()const{
+  if(!multi())return seats;std::vector<Seat> list;const auto* mine=explorer_service::find(s.menu.service,s.menu.playerNames[0]);
+  for(unsigned id=0;id<trilogy::coop::MaxPlayers;++id)if(id==0||guestIn[id])list.push_back({id,unsigned(id==0||guestReady[id]),teams[id],id?remoteNames[id]:s.menu.playerNames[0],id?remoteExps[id]:mine?mine->exp:0u,id?characters[id]%3:s.menu.coopCharacter%3});
+  return list;
+ }
+ std::wstring rosterText()const{
+  const auto list=roster();if(list.empty())return {};
+  std::wstring out=L"Players "+std::to_wstring(list.size())+L"/8";
+  for(auto& seat:list)out+=L"\n"+seatName(seat.id,seat.name)+(s.menu.coopMode==4?seat.team?L" / Blue team":L" / Red team":L"")+(seat.id==0?L" / Host":seat.ready?L" / Ready":L" / Not ready");
+  return out;
+ }
+ Writer hello(){Writer w;w.pod(trilogy::coop::Protocol);w.pod(buildFingerprint());w.pod(unsigned(isHost()));const auto* mine=explorer_service::find(s.menu.service,s.menu.playerNames[0]);w.text(explorer_service::utf8(s.menu.playerNames[0]));w.pod(unsigned(mine?mine->exp:0));return w;}
+ unsigned emptierTeam()const{unsigned count[2]{};for(unsigned id=0;id<trilogy::coop::MaxPlayers;++id)if(id==0||guestIn[id])++count[teams[id]&1];return count[1]<count[0]?1:0;}
+ void kick(unsigned id,const std::string& why){Writer w;w.text(why);connection.send(trilogy::coop::Leave,w.data,id);dropGuest(id,L" was removed: "+wide(why));}
+ void dropGuest(unsigned id,const std::wstring& why){
+  const bool was=guestIn[id]||(running&&present[id]);guestIn[id]=guestReady[id]=false;
+  if(running&&present[id]){present[id]=false;s.coopMarines[id].health=0;}
+  if(was){s.notice=seatName(id,remoteNames[id])+why;s.noticeTicks=120;}
+  remoteNames[id].clear();remoteExps[id]=0;snapshotClock=1;
+  if(running&&ids().size()<2)lobby();   /* everyone else left */
+ }
+ // One guest's message to a Deathmatch host. A bad one removes that guest, not the game.
+ void guestMessage(const trilogy::coop::Message& message){
+  const unsigned id=message.peer;if(id<1||id>=trilogy::coop::MaxPlayers)return;
+  if(message.type==trilogy::coop::PeerJoined){auto w=hello();connection.send(trilogy::coop::Hello,w.data,id);return;}
+  if(message.type==trilogy::coop::PeerLeft){dropGuest(id,L" left");return;}
+  try{
+   Reader r{message.bytes};
+   if(message.type==trilogy::coop::Hello){
+    if(guestIn[id]||r.pod<unsigned>()!=trilogy::coop::Protocol||r.pod<std::uint64_t>()!=buildFingerprint()||r.pod<unsigned>()!=0)throw std::runtime_error("Online play needs the same game version and data as the host");
+    auto name=explorer_service::cleanName(explorer_service::wide(r.text()));const auto exp=r.pod<unsigned>();r.end();
+    if(running){kick(id,"A match is in progress. Join again when the host is back in the lobby.");return;}
+    remoteNames[id]=explorer_service::nameAllowed(name)?name:std::wstring();remoteExps[id]=exp;teams[id]=emptierTeam();characters[id]=0;guestIn[id]=true;guestReady[id]=false;lastInputs[id]=0;inputTokens[id]=64;snapshotClock=1;return;
+   }
+   if(!guestIn[id])throw std::runtime_error("Message before the build check");
+   if(message.type==trilogy::coop::Input){
+    if(inputTokens[id]<1)throw std::runtime_error("Input rate exceeded");--inputTokens[id];auto input=r.pod<Input>();r.end();
+    if(input.forward< -1000||input.forward>1000||input.strafe< -1000||input.strafe>1000||input.yaw<0||input.yaw>4095||input.pitch< -910||input.pitch>910||input.buttons&~15u||input.weapon>4)throw std::runtime_error("Invalid player input");
+    if(int(input.sequence-lastInputs[id])>0){lastInputs[id]=input.sequence;auto edges=remotes[id].buttons&(trilogy::coop::Use|trilogy::coop::Grenade);remotes[id]=input;remotes[id].buttons|=edges;lastRemotes[id]=GetTickCount64();}
+    return;
+   }
+   if(message.type==trilogy::coop::Ready){const auto value=r.pod<unsigned>();r.end();if(value<1||value>6)throw std::runtime_error("Invalid readiness");if(running||phase!=Phase::Lobby)return;if(value>=4)characters[id]=value-4;else if(value==1)guestReady[id]=true;else if(value==3)guestReady[id]=false;else teams[id]^=1;snapshotClock=1;return;}
+   if(message.type==trilogy::coop::Leave){dropGuest(id,L" left");return;}
+   throw std::runtime_error("Unexpected message");
+  }catch(const std::exception& error){kick(id,error.what());}
  }
  void failure(std::string why){
   fs::create_directories(s.root/"decompilation/user/coop");std::ofstream(s.root/"decompilation/user/coop/errors.log",std::ios::app)<<"Co-op session stopped: "<<why<<"\n";ExplorerDiagnostics::error("co-op session stopped: "+why);
@@ -303,22 +394,37 @@ public:
  Connection connection;Phase phase=Phase::Lobby;
  // Split-screen (ExplorerSplitScreen.inc): this host runs both players on one PC, with no connection, and these hooks
  // take over its menu commands, the lobby, who comes back after a death and shared pickups.
+ static constexpr double StrafeRate=.25;std::array<double,trilogy::coop::MaxPlayers> strafeNow{};   /* each online Deathmatch player's sideways speed, -1 to 1 */
  bool localSplit=false;
  std::function<bool(ExplorerMenu::Command)> splitCommand;std::function<void()> splitLobby,splitAfterTick;
  std::function<trilogy::coop::Recovery::Action()> splitDeathRule;std::function<void(unsigned,unsigned,unsigned)> splitCollected;
+ // Online Deathmatch (ExplorerSplitScreen.inc): the host starts it from the lobby (mode 3) and its state rides each snapshot;
+ // afterLobby clears it when the session goes back to the lobby or ends. Each side's name and experience come in Hello.
+ std::function<void()> versusStart,afterLobby;std::function<void(Writer&,unsigned)> versusEncode;std::function<void(Reader&)> versusDecode;std::array<std::wstring,trilogy::coop::MaxPlayers> remoteNames;std::array<unsigned,trilogy::coop::MaxPlayers> remoteExps{};std::wstring& remoteName=remoteNames[1];unsigned& remoteExp=remoteExps[1];std::array<unsigned,trilogy::coop::MaxPlayers> teams{0,1,0,1,0,1,0,1},characters{};unsigned sentCharacter=99;
  explicit ExplorerCoopRuntime(Scene& scene):s(scene){}
  bool active()const{return localSplit||connection.active();}bool playing()const{return running;}bool isHost()const{return localSplit||connection.hosting();}
- void leave(){
-  const bool hosting=isHost();if(running&&hosting)activate(0);connection.close();if(survival()){if(hosting)explorerSaveSurvivalRun(s,L"Quit");g_survival={};s.level=findLevel("111");}survivalMode=0;running=false;compatible=helloSent=ready=false;s.coopTick={};s.coopExit={};s.coopRestore={};s.coopSound={};s.coopSurvivalPickup={};s.coopQueenReward={};s.coopGame=s.menu.coopSession=false;s.coopDriving=false;s.coopWorld=s.coopEnemyPass=true;s.enemies->coopTarget={};s.enemies->coopProjectile={};s.enemies->coopEmitted={};s.load();s.menu.show(false);s.menu.difficultyLocked=false;s.audio->pause(false);phase=Phase::Lobby;memorySent.clear();memoryReceived.clear();
+ void leave(){if(afterLobby)afterLobby();
+  present.fill(false);present[0]=present[1]=true;guestIn.fill(false);guestReady.fill(false);seats.clear();
+  const bool hosting=isHost();if(running&&hosting)activate(0);connection.close();if(survival()){if(hosting)explorerSaveSurvivalRun(s,L"Quit");g_survival={};s.level=findLevel("111");}survivalMode=0;running=false;compatible=helloSent=ready=false;s.coopTick={};s.coopExit={};s.coopRestore={};s.coopSound={};s.coopSurvivalPickup={};s.coopQueenReward={};s.coopGame=s.menu.coopSession=false;s.coopDriving=false;s.coopWorld=s.coopEnemyPass=true;s.enemies->coopTarget={};s.enemies->coopProjectile={};s.enemies->coopEmitted={};s.load();s.menu.show(false);s.menu.difficultyLocked=false;s.audio->pause(false);phase=Phase::Lobby;for(auto& sent:memorySent)sent.clear();memoryReceived.clear();
  }
  bool command(ExplorerMenu::Command command){
   if(splitCommand&&splitCommand(command))return true;using Menu=ExplorerMenu;
   if(command==Menu::CoopHost||command==Menu::CoopJoin){
-   try{unsigned port=std::stoul(s.menu.coopPort);if(command==Menu::CoopHost)connection.host(port);else connection.join(narrow(s.menu.coopAddress),port,narrow(s.menu.coopInvitation));buildFingerprint();sequence=lastInput=receivedEpoch=0;inputTokens=64;tokenAt=0;pendingWeapon=~0u;pendingWeaponSequence=0;serverWeapon=0;accumulator=0;memorySent.clear();memoryReceived.clear();lightsSent.clear();lightsReceived.clear();sounds.clear();helloSent=compatible=ready=false;running=false;phase=Phase::Lobby;if(!connection.active()){auto why=connection.status();failure(why);return true;}s.menu.coopHost=command==Menu::CoopHost;s.menu.coopSession=true;s.menu.open=true;s.menu.hasGame=false;s.menu.page="coop-lobby";s.menu.selection=0;s.menu.coopStatus=wide(connection.status());s.audio->pause(false);}catch(const std::exception& error){failure(error.what());}return true;
+   try{unsigned port=std::stoul(s.menu.coopPort);if(command==Menu::CoopHost)connection.host(port,s.menu.coopMode>=3?trilogy::coop::MaxGuests:0,s.menu.coopUpnp&&std::wstring(GetCommandLineW()).find(L"--self-test")==std::wstring::npos);else   /* self-tests never touch the router */ connection.join(narrow(s.menu.coopAddress),port,narrow(s.menu.coopInvitation));buildFingerprint();sequence=receivedEpoch=0;lastInputs.fill(0);inputTokens.fill(64);present.fill(false);present[0]=present[1]=true;guestIn.fill(false);guestReady.fill(false);seats.clear();tokenAt=0;pendingWeapon=~0u;pendingWeaponSequence=0;serverWeapon=0;accumulator=0;for(auto& sent:memorySent)sent.clear();memoryReceived.clear();for(auto& sent:lightsSent)sent.clear();lightsReceived.clear();sounds.clear();helloSent=compatible=ready=false;running=false;phase=Phase::Lobby;if(!connection.active()){auto why=connection.status();failure(why);return true;}s.menu.coopHost=command==Menu::CoopHost;s.menu.coopSession=true;s.menu.open=true;s.menu.hasGame=false;s.menu.page="coop-lobby";s.menu.selection=0;s.menu.coopStatus=wide(connection.status());s.audio->pause(false);}catch(const std::exception& error){failure(error.what());}return true;
   }
   if(command==Menu::CoopLeave){leave();return true;}
-  if(command==Menu::CoopStart){if(!isHost()||!compatible||!ready){s.menu.message=L"Wait for your teammate to connect and choose Ready.";return true;}try{if(s.menu.coopMode)newSurvival();else newLevel("111",true);}catch(const std::exception& error){failure(error.what());}return true;}
-  if(command==Menu::CoopReady){if(!isHost()&&compatible&&!ready&&phase==Phase::Lobby){Writer w;w.pod(1u);connection.send(trilogy::coop::Ready,w.data);ready=true;s.menu.coopReady=true;}return true;}
+  if(command==Menu::CoopStart&&multi()){
+   unsigned guests=0,count[2]{1u-teams[0],teams[0]};bool all=true;for(unsigned id=1;id<guestIn.size();++id)if(guestIn[id]){++guests;all=all&&guestReady[id];++count[teams[id]&1];}
+   if(!guests||!all){s.menu.message=L"Wait until every player has joined and chosen Ready.";return true;}
+   if(s.menu.coopMode==4&&(!count[0]||!count[1])){s.menu.message=L"Each team needs at least one player.";return true;}
+   present.fill(false);present[0]=true;for(unsigned id=1;id<guestIn.size();++id)present[id]=guestIn[id];
+   for(unsigned id:ids()){remotes[id]={};lastRemotes[id]=GetTickCount64();}
+   try{if(versusStart)versusStart();}catch(const std::exception& error){failure(error.what());}return true;
+  }
+  if(command==Menu::CoopCharacter){if(isHost())snapshotClock=1;return true;}   /* a guest's choice goes out from poll() */
+  if(command==Menu::CoopTeam){if(phase!=Phase::Lobby||running)return true;if(isHost()){if(multi()){teams[0]^=1;s.menu.coopTeam=teams[0];snapshotClock=1;}}else if(compatible){Writer w;w.pod(2u);connection.send(trilogy::coop::Ready,w.data);}return true;}
+  if(command==Menu::CoopStart){if(!isHost()||!compatible||!ready){s.menu.message=L"Wait for your teammate to connect and choose Ready.";return true;}try{if(s.menu.coopMode>=3){if(versusStart)versusStart();}else if(s.menu.coopMode)newSurvival();else newLevel("111",true);}catch(const std::exception& error){failure(error.what());}return true;}
+  if(command==Menu::CoopReady){if(!isHost()&&compatible&&phase==Phase::Lobby){Writer w;w.pod(ready?3u:1u);connection.send(trilogy::coop::Ready,w.data);ready=!ready;s.menu.coopReady=ready;}return true;}   /* selected again: not ready after all (3) */
   if(command==Menu::CoopAdvance){if(!isHost()||phase!=Phase::Results&&phase!=Phase::Finished)return true;if(finished){lobby();return true;}advanceCampaign();return true;}
   if(command==Menu::CoopCopyInvite||command==Menu::CoopPasteInvite){
    if(!OpenClipboard(nullptr)){s.menu.message=L"Clipboard is busy. Try again.";return true;}
@@ -332,25 +438,29 @@ public:
   if(localSplit||!active())return;
   try{
    connection.poll();if(!active()){failure(connection.status());return;}
-   s.menu.coopConnected=connection.connected();if(!running)s.menu.coopStatus=wide(connection.status())+(compatible?L"\nTeammate connected. Choose Ready on guest, then Start on host.":L"\nDirect internet play: host TCP port must be reachable.\nShare your public IP and private invitation code.");
-   if(connection.connected()&&!helloSent){Writer w;w.pod(trilogy::coop::Protocol);w.pod(buildFingerprint());w.pod(unsigned(isHost()));connection.send(trilogy::coop::Hello,w.data);helloSent=true;}
-   auto tokenNow=GetTickCount64();if(tokenAt)inputTokens=std::min(64.,inputTokens+(tokenNow-tokenAt)*.09);tokenAt=tokenNow;
+   s.menu.coopConnected=connection.connected();if(!multi()&&seats.empty())s.menu.lobbySeats.clear();if(!running&&(multi()||!seats.empty())){s.menu.lobbySeats.clear();for(const auto& seat:roster())s.menu.lobbySeats.push_back({seat.id,seat.ready,seat.team,seat.exp,seatName(seat.id,seat.name),seat.character});s.menu.lobbyYou=isHost()?0:s.coopLocal;s.menu.lobbyNote=wide(connection.status())+(connection.upnp().empty()?L"":L"\n"+wide(connection.upnp()));s.menu.coopStatus=s.menu.lobbyNote+L"\n"+rosterText();}else if(!running)s.menu.coopStatus=(connection.upnp().empty()?L"":wide(connection.upnp())+L"\n")+wide(connection.status())+(compatible?L"\nTeammate connected. Choose Ready on guest, then Start on host.":L"\nDirect internet play: host TCP port must be reachable.\nShare your public IP and private invitation code.");
+   if(connection.connected()&&!helloSent&&!multi()){auto w=hello();connection.send(trilogy::coop::Hello,w.data);helloSent=true;sentCharacter=99;}
+   if(isHost()&&multi())for(unsigned id=0;id<trilogy::coop::MaxPlayers;++id)s.coopLooks[id]=id?characters[id]%3:s.menu.coopCharacter%3;   /* how each player is drawn in the match */
+   else if(!isHost()&&compatible&&!running&&phase==Phase::Lobby&&!seats.empty()&&sentCharacter!=s.menu.coopCharacter%3){sentCharacter=s.menu.coopCharacter%3;Writer w;w.pod(4u+sentCharacter);connection.send(trilogy::coop::Ready,w.data);}
+   auto tokenNow=GetTickCount64();if(tokenAt)for(auto& tokens:inputTokens)tokens=std::min(64.,tokens+(tokenNow-tokenAt)*.09);tokenAt=tokenNow;
    for(auto& message:connection.receive()){
-    Reader r{message.bytes};if(message.type==trilogy::coop::Hello){if(compatible||r.pod<unsigned>()!=trilogy::coop::Protocol||r.pod<std::uint64_t>()!=buildFingerprint()||r.pod<unsigned>()==unsigned(isHost()))throw std::runtime_error("Co-op requires identical game builds and installed campaign and Survival data");r.end();compatible=true;snapshotClock=1;}
+    if(multi()){guestMessage(message);if(!active())return;continue;}
+    Reader r{message.bytes};if(message.type==trilogy::coop::Hello){if(compatible||r.pod<unsigned>()!=trilogy::coop::Protocol||r.pod<std::uint64_t>()!=buildFingerprint()||r.pod<unsigned>()==unsigned(isHost()))throw std::runtime_error("Co-op requires identical game builds and installed campaign and Survival data");{const auto name=explorer_service::cleanName(explorer_service::wide(r.text()));remoteName=explorer_service::nameAllowed(name)?name:std::wstring();remoteExp=r.pod<unsigned>();}r.end();compatible=true;snapshotClock=1;}
     else if(!compatible)throw std::runtime_error("Co-op message before build verification");
     else if(message.type==trilogy::coop::Input&&isHost()){
-     if(inputTokens<1)throw std::runtime_error("Co-op input rate exceeded");--inputTokens;auto input=r.pod<Input>();r.end();if(input.forward< -1000||input.forward>1000||input.strafe< -1000||input.strafe>1000||input.yaw<0||input.yaw>4095||input.pitch< -910||input.pitch>910||input.buttons&~15u||input.weapon>4)throw std::runtime_error("Invalid co-op player input");if(int(input.sequence-lastInput)>0){lastInput=input.sequence;auto edges=remote.buttons&(trilogy::coop::Use|trilogy::coop::Grenade);remote=input;remote.buttons|=edges;lastRemote=GetTickCount64();}
-    }else if(message.type==trilogy::coop::Ready&&isHost()){if(r.pod<unsigned>()!=1||phase!=Phase::Lobby)throw std::runtime_error("Invalid co-op readiness");r.end();ready=true;snapshotClock=1;}
+     if(inputTokens[1]<1)throw std::runtime_error("Co-op input rate exceeded");--inputTokens[1];auto input=r.pod<Input>();r.end();if(input.forward< -1000||input.forward>1000||input.strafe< -1000||input.strafe>1000||input.yaw<0||input.yaw>4095||input.pitch< -910||input.pitch>910||input.buttons&~15u||input.weapon>4)throw std::runtime_error("Invalid co-op player input");if(int(input.sequence-lastInput)>0){lastInput=input.sequence;auto edges=remote.buttons&(trilogy::coop::Use|trilogy::coop::Grenade);remote=input;remote.buttons|=edges;lastRemote=GetTickCount64();}
+    }else if(message.type==trilogy::coop::Ready&&isHost()){const auto value=r.pod<unsigned>();if((value!=1&&value!=3)||phase!=Phase::Lobby)throw std::runtime_error("Invalid co-op readiness");r.end();ready=value==1;snapshotClock=1;}
     else if(message.type==trilogy::coop::Snapshot&&!isHost())replica(r);
-    else if(message.type==trilogy::coop::Leave){leave();return;}
+    else if(message.type==trilogy::coop::Leave){std::string why;if(!message.bytes.empty())why=r.text();leave();if(!why.empty())s.menu.message=wide(why);return;}
     else throw std::runtime_error("Unexpected co-op message for this role");
    }
-   s.menu.coopScoreText=scores();
+   if(!s.coopVersus)s.menu.coopScoreText=scores();
   }catch(const std::exception& error){failure(error.what());}
  }
  void frame(double elapsed,bool controls,double forward,double strafe,bool sprint,bool grenade){
   if(localSplit&&(s.menu.open||s.hasMovies()))return;   /* split-screen paused: the world stops (online co-op keeps running) */
   if(!active())return;
+  if(s.arriveTicks&&running&&phase==Phase::Playing&&!s.menu.open&&!s.mission.briefing&&!s.hasMovies()){arriveClock+=elapsed;while(arriveClock>=1/30.&&s.arriveTicks){arriveClock-=1/30.;--s.arriveTicks;}}else arriveClock=0;
   try{
    if(controls){s.grenadeRequested|=grenade;pendingFire|=s.firing;}else pendingFire=false;
    if(!isHost()&&running&&s.hud.selected()!=serverWeapon&&(pendingWeapon==~0u||s.hud.selected()!=pendingWeapon)){pendingWeapon=s.hud.selected();pendingWeaponSequence=sequence+1;}
@@ -362,7 +472,20 @@ public:
   }catch(const std::exception& error){s.coopDriving=false;failure(error.what());}
  }
  // Deterministic gameplay tests use the same host step and snapshot codec.
- void testReplicate(ExplorerCoopRuntime& guest){auto w=encode();Reader r{w.data};guest.replica(r);}
+ void lobbyForTest(){lobby();}
+ unsigned testGuestFlame()const{return guestFlameVolume;}
+ void testReplicate(ExplorerCoopRuntime& guest,unsigned viewer=1,bool last=true){auto w=encode(viewer);Reader r{w.data};guest.replica(r);if(last)sounds.clear();}   /* last: the snapshot round's final guest */
+ void testJoin(unsigned id,const std::wstring& name,unsigned exp){guestIn[id]=true;guestReady[id]=false;remoteNames[id]=name;remoteExps[id]=exp;}
+ void testReadyGuest(unsigned id){guestReady[id]=true;}
+ void testMultiHost(bool on){testMulti=on;}
+ double testEncodeMs(unsigned viewer,unsigned rounds){LARGE_INTEGER f,a,b;QueryPerformanceFrequency(&f);QueryPerformanceCounter(&a);for(unsigned i=0;i<rounds;++i){s.memory[0x31e200+i%64]^=1;auto w=encode(viewer);}QueryPerformanceCounter(&b);sounds.clear();return double(b.QuadPart-a.QuadPart)*1000/f.QuadPart/rounds;}
+ unsigned testGuests()const{unsigned n=0;for(unsigned id=1;id<guestIn.size();++id)n+=guestIn[id];return n;}
+ bool testGuestReady(unsigned id)const{return guestReady[id];}
+ bool testPresentId(unsigned id)const{return present[id];}
+ void testDrop(unsigned id){dropGuest(id,L" left");}
+ std::wstring testRoster()const{return rosterText();}
+ void testPresent(unsigned count){present.fill(false);for(unsigned id=0;id<count&&id<present.size();++id)present[id]=true;}
+ void testGuestInput(unsigned id,Input input){remotes[id]=input;lastRemotes[id]=GetTickCount64();}
  unsigned testPickupCount(unsigned id){activate(id);auto value=unsigned(s.pickups.active().size());activate(0);return value;}
  void testGuestInput(Input input){remote=input;lastRemote=GetTickCount64();}
  void testSpawnPersonalTag(){

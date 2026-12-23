@@ -119,7 +119,7 @@ inline std::string systemSummary() {
 }
 
 // The call stack as module+offset per frame (the developer maps offsets back to code with the matching build's symbols).
-inline std::string stack(CONTEXT context) {
+inline std::string stack(CONTEXT context, HANDLE thread = GetCurrentThread()) {
     std::string out;
     HMODULE help = LoadLibraryExW(L"dbghelp.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!help) return "  (stack unavailable)\r\n";
@@ -135,7 +135,7 @@ inline std::string stack(CONTEXT context) {
     frame.AddrPC.Offset = context.Rip; frame.AddrPC.Mode = AddrModeFlat;
     frame.AddrFrame.Offset = context.Rbp; frame.AddrFrame.Mode = AddrModeFlat;
     frame.AddrStack.Offset = context.Rsp; frame.AddrStack.Mode = AddrModeFlat;
-    for (int i = 0; i < 48 && walk(IMAGE_FILE_MACHINE_AMD64, GetCurrentProcess(), GetCurrentThread(), &frame, &context, nullptr, table, base, nullptr); ++i) {
+    for (int i = 0; i < 48 && walk(IMAGE_FILE_MACHINE_AMD64, GetCurrentProcess(), thread, &frame, &context, nullptr, table, base, nullptr); ++i) {
         const auto pc = frame.AddrPC.Offset;
         if (!pc) break;
         HMODULE module = nullptr; wchar_t path[MAX_PATH] = L"?";
@@ -290,6 +290,46 @@ inline void start(const std::filesystem::path& gameRoot, const std::wstring& com
                    "Started: " + std::to_string(t.wYear) + "-" + std::to_string(t.wMonth) + "-" + std::to_string(t.wDay) + " " + stamp() + "\r\n" +
                    "Command line: " + utf8(commandLine) + "\r\n" + systemSummary() + "\r\n");
     prune();
+}
+// A hang watchdog (playtest 2026-12-17: online matches froze and Windows closed them, leaving nothing behind). The
+// main loop calls beat() every frame; if it stops for 8 seconds, hang.txt gets where the main thread is stuck, the game
+// state and the last events. The game is left running: it may yet recover, and a second stall writes hang-2.txt.
+inline volatile LONGLONG heartbeat = 0;
+inline HANDLE mainThread = nullptr;
+inline void beat() { InterlockedExchange64(&heartbeat, LONGLONG(GetTickCount64())); }
+inline void watch() {
+    if (!active || mainThread) return;
+    DuplicateHandle(GetCurrentProcess(), GetCurrentThread(), GetCurrentProcess(), &mainThread, THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_QUERY_INFORMATION, FALSE, 0);
+    if (!mainThread) return;
+    beat();
+    CreateThread(nullptr, 0, [](LPVOID) -> DWORD {
+        unsigned stalls = 0;
+        bool reported = false;
+        for (;;) {
+            Sleep(1000);
+            const auto last = ULONGLONG(InterlockedCompareExchange64(&heartbeat, 0, 0));
+            const auto stalled = GetTickCount64() - last;
+            if (stalled < 8000) { reported = false; continue; }
+            if (reported || crashing || stalls >= 5) continue;
+            reported = true;
+            ++stalls;
+            CONTEXT context{};
+            context.ContextFlags = CONTEXT_FULL;
+            bool got = false;
+            if (SuspendThread(mainThread) != DWORD(-1)) { got = GetThreadContext(mainThread, &context) != 0; ResumeThread(mainThread); }
+            std::string text = "Alien Trilogy: Enhanced Version hang report\r\n====================================\r\n";
+            text += "Version: " + std::string(TRILOGY_VERSION_TEXT) + "\r\nTime: " + stamp() + "\r\nWhat happened: the game stopped responding for " + std::to_string(stalled / 1000) + " seconds\r\n";
+            text += "Game state: " + std::string(ExplorerDiagnostics::context) + "\r\n\r\nWhere the game is stuck:\r\n" + (got ? stack(context, mainThread) : std::string("  (unavailable)\r\n"));
+            text += "\r\nSystem:\r\n" + systemSummary() + "\r\nLast events:\r\n";
+            for (unsigned i = 0; i < 24; ++i) { const auto& line = recent[(recentNext + i) % 24]; if (line[0]) text += std::string("  ") + line + "\r\n"; }
+            auto path = folder / (stalls == 1 ? std::wstring(L"hang.txt") : L"hang-" + std::to_wstring(stalls) + L".txt");
+            HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            write(file, scrub(text));
+            if (file != INVALID_HANDLE_VALUE) CloseHandle(file);
+            write(logFile, stamp() + "  HANG: no frame for " + std::to_string(stalled / 1000) + " s - see " + utf8(path.filename().wstring()) + "\r\n");
+            copyLogs();
+        }
+    }, nullptr, 0, nullptr);
 }
 // Call when the game closes normally (or after a handled fatal error).
 inline void finish(int code) {

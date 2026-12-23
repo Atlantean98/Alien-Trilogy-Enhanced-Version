@@ -12,7 +12,7 @@ struct TeamScore {
  std::int64_t total=0;
  std::array<unsigned,2> kills{},pickups{},deaths{};
  void award(unsigned player,Event event){
-  if(player>=2)throw std::runtime_error("Invalid co-op scoring player");
+  if(player>=2)throw std::runtime_error("Invalid co-op scoring player");   /* co-op is two players: Deathmatch's others never score here */
   std::int64_t points=0;
   switch(event){
    case Event::AlienKill:points=100;++kills[player];break;
@@ -33,7 +33,7 @@ struct Recovery {
  enum class Action {None,RespawnHost,RespawnGuest,ReturnToLobby};
  struct Threat {std::array<short,3> position;bool alive=true;};
  unsigned safeTicks=0;
- Action tick(const std::array<Marine,2>& players,std::span<const Threat> threats){
+ Action tick(std::span<const Marine> players,std::span<const Threat> threats){   /* co-op: players 0 and 1 */
   if(!players[0].health&&!players[1].health){safeTicks=0;return Action::ReturnToLobby;}
   if(players[0].health&&players[1].health){safeTicks=0;return Action::None;}
   unsigned survivor=players[0].health?0:1;

@@ -150,6 +150,8 @@ FetchContent_Declare(
 	GIT_REPOSITORY https://github.com/bkaradzic/bgfx.git
 	GIT_TAG b2513038f4b753ebeced40821c193978daa0492f
 	GIT_CONFIG core.longpaths=true   # bgfx's tree has paths past Windows' 260-character limit
+	# Vulkan on Windows: a borderless window must never be taken over as exclusive fullscreen (black flash on the Start menu)
+	PATCH_COMMAND ${CMAKE_COMMAND} -DPATCH=${CMAKE_CURRENT_SOURCE_DIR}/../patches/bgfx-vulkan-no-exclusive-fullscreen.patch -P ${CMAKE_CURRENT_SOURCE_DIR}/../patches/apply.cmake
 )
 
 foreach(dep IN ITEMS bx bimg bgfx)

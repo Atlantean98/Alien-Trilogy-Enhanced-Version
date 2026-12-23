@@ -4,7 +4,7 @@ A native Windows port of *Alien Trilogy* (Probe/Acclaim, 1996). The game's logic
 executable as C++, routine by routine, and runs on the PlayStation version's data from your own disc, with modern
 rendering and controls and a set of new modes.
 
-By **Atlantean / NobleElite**. Current version: **v0.9.8-beta**.
+By **Atlantean / NobleElite**. Current version: **v0.9.9-beta**.
 
 > [!CAUTION]
 > **Beware of malware "fixes" in issue comments.** Scam accounts post replies on the Issues page that look like
@@ -29,13 +29,25 @@ By **Atlantean / NobleElite**. Current version: **v0.9.8-beta**.
 > The link to the official Definitive Edition is here: https://www.gog.com/en/game/alien_trilogy_definitive_edition
 > **Please go and wishlist and support the official game!**
 
+## New in v0.9.9-beta
+
+Out now. The full list is in the [release notes](../../releases/tag/v0.9.9-beta); the highlights:
+
+- **Deathmatch**: online for up to 8 players, with teams, or split-screen on one PC, with names, ranks and a Service
+  Record.
+- **Easier hosting**: the game can ask your router to open the port for online games (UPnP).
+- **Randomiser settings**, with enemy types and speed, seeds you can type in, and two new enemies: the Praetorian and
+  elite squads.
+- **Retro graphics options**: lower render resolutions, PS1 wobble, PS1 dithering and scanlines.
+- **Safer updates and sturdier save states.**
+
 ## New in v0.9.8-beta
 
 [![Alien Trilogy: Enhanced Version - what's new in v0.9.8](https://img.youtube.com/vi/EifShVR57-8/maxresdefault.jpg)](https://youtu.be/EifShVR57-8)
 
 **Click on the image above to see what's new in v0.9.8 on YouTube!**
 
-Out now. The full list is in the [release notes](../../releases/tag/v0.9.8-beta); the highlights:
+The full list is in the [release notes](../../releases/tag/v0.9.8-beta); the highlights:
 
 - **Randomised mode**, which shuffles the enemies, items and level order with a seed of its own, and the **Death March**
   difficulty.
@@ -65,8 +77,8 @@ troubleshooting. No game files are included in the release or in this repository
 finished), but the Windows version runs well through Proton GE. The release's `README.md` has a *Playing on Linux*
 section with the steps.
 
-**Antivirus warning?** A few antivirus engines (one each on the launcher and the co-op helper on VirusTotal for
-v0.9.7-beta) flag the release with generic machine-learning or heuristic labels. It's a false positive. New programs that aren't code-signed often trip these,
+**Antivirus warning?** A few smaller antivirus engines (two on the launcher and three on the co-op helper, out of about 70
+on VirusTotal for v0.9.9-beta; none on the game itself) flag the release with generic machine-learning or heuristic labels. It's a false positive. New programs that aren't code-signed often trip these,
 especially ones that unpack files, as the launcher does from your disc. The rest report it clean, every release is built
 from the source in this repository, and the detections have been reported to the vendors. Only download the game from
 this repository's [Releases](../../releases) page.
@@ -163,7 +175,8 @@ a CUE/BIN dump. The import step reads it and writes the game's data into `GameDa
 - **Extermination**: unlocks once you complete the main game (its final level, 3.9.1). Three levels with a
   three-strong squad of Alien Handlers who fight, can be downed and revived; recover the crew ID tags and clear every alien
   before extraction. Levels 1 and 2 each join two campaign maps into one.
-- Online co-op for the full campaign and Survival (see `Co-op Readme.txt`), replays and achievements.
+- Online co-op for the full campaign and Survival, and Deathmatch for up to 8 players (see `Co-op Readme.txt`), replays and
+  achievements.
 
 ## Requirements
 

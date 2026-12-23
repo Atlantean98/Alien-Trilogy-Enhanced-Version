@@ -20,5 +20,5 @@ std::string ExplorerController::name()const{auto value=device?SDL_GetGamepadName
 
 bool ExplorerController::rumble(float low,float high,unsigned duration){if(!device||!SDL_GamepadConnected(device))return false;bool ok=SDL_RumbleGamepad(device,Uint16(std::clamp(low,0.f,1.f)*65535),Uint16(std::clamp(high,0.f,1.f)*65535),duration);rumbling=ok&&(low>0||high>0);return ok;}
 void ExplorerController::stopRumble(){if(device&&rumbling)SDL_RumbleGamepad(device,0,0,0);rumbling=false;}
-void ExplorerController::avoid(unsigned id){if(avoided==id)return;avoided=id;if(id&&device&&SDL_GetGamepadID(device)==id){stopRumble();SDL_CloseGamepad(device);device=nullptr;previous=0;previousRaw=0;}scanAt=0;}
+void ExplorerController::avoid(unsigned id){if(avoided==id)return;avoided=id;if(id&&device&&SDL_GetGamepadID(device)==id){stopRumble();SDL_CloseGamepad(device);handed=true;device=nullptr;previous=0;previousRaw=0;}scanAt=0;}
 unsigned ExplorerController::instance()const{return device?unsigned(SDL_GetGamepadID(device)):0u;}

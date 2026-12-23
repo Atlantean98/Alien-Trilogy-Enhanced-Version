@@ -54,6 +54,7 @@ public:
  double duration()const{return std::max(double(frames)*den/num,double(durationTicks)/150);}
  unsigned frame()const{return std::min(frames-1,unsigned(elapsed*num/den));}
  void tick(double seconds,bool focused){if(playing&&focused){elapsed+=std::max(0.,seconds);if(elapsed>=duration())playing=false;}}
- void skip(){if(elapsed>=.25)playing=false;}
+ bool skippable()const{return playing&&elapsed>=.25;}
+ void skip(){if(skippable())playing=false;}
  void draw(HDC dc,int w,int h){RECT screen{0,0,w,h};FillRect(dc,&screen,static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));if(!playing)return;auto current=frame();if(current!=lastFrame){if(!readFrame(current)){playing=false;return;}lastFrame=current;}auto fit=explorerFit(w,h,width,height);   /* as large as the window allows at the movie's own shape (square pixels), never stretched */BITMAPINFO info{};info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);info.bmiHeader.biWidth=width;info.bmiHeader.biHeight=-int(height);info.bmiHeader.biPlanes=1;info.bmiHeader.biBitCount=32;SetStretchBltMode(dc,COLORONCOLOR);StretchDIBits(dc,fit.x,fit.y,fit.width,fit.height,0,0,width,height,pixels.data(),&info,DIB_RGB_COLORS,SRCCOPY);}
 };

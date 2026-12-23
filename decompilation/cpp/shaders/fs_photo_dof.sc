@@ -1,4 +1,4 @@
-$input v_texcoord0, v_color0, v_fog
+$input v_texcoord0, v_color0, v_fog, v_affine
 #include <bgfx_shader.sh>
 SAMPLER2D(s_tex,0);
 SAMPLER2D(s_photoDepth,1);

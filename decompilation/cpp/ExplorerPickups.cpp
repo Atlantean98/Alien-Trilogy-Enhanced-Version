@@ -64,7 +64,11 @@ std::wstring ExplorerPickups::tick(int x,int y,int z){
     // recovered physics, then run recovered touch/cap/inventory/removal logic.
     std::vector<LevelCell> cells(m.w(0xa0c30)*unsigned(m.w(0xa0c32)));for(unsigned i=0;i<cells.size();++i)for(unsigned j=0;j<16;++j)cells[i].bytes[j]=m.b(m.d(0xa0c40)+i*16+j);LevelGrid grid{m.w(0xa0c30),m.w(0xa0c32),cells};
     for(auto p:before){if(m.w(p+8)||m.w(p+10)||m.w(p+12))moveDroppedPickup(m,p,service);else{auto gx=m.s(p)+m.w(0xa0c34),gz=m.s(p+4)+m.w(0xa0c36);m.w(p+2,floorHeight(grid,gx,gz)+m.w(0x9cda4+m.b(p+32)*2));}m.w(p+18,(m.w(p+18)+16)&4095);}
-    auto flags=m.b(0x95f9c);m.b(0x95f9c,0);updateDroppedPickups(m,Task,service);m.b(0x95f9c,flags);auto after=active();
+    std::vector<unsigned> held;   // refused: out of the list while the original touch routine runs, then put back
+    if(refuse)for(auto p:before)if(refuse(m.b(p+32))){const auto following=m.d(p+0x28),previous=m.d(p+0x2c);if(following)m.d(following+0x2c,previous);if(previous)m.d(previous+0x28,following);else m.d(0x236c44,following);m.d(p+0x28,0);m.d(p+0x2c,0);held.push_back(p);}
+    auto flags=m.b(0x95f9c);m.b(0x95f9c,0);updateDroppedPickups(m,Task,service);m.b(0x95f9c,flags);
+    for(auto p:held){const auto head=m.d(0x236c44);if(head)m.d(head+0x2c,p);m.d(p+0x28,head);m.d(p+0x2c,0);m.d(0x236c44,p);}
+    auto after=active();
     for(auto p:before)if(std::find(after.begin(),after.end(),p)==after.end()){
         lastKind=m.b(p+32);lastX=m.s(p);lastZ=m.s(p+4);++collected;
         if(lastKind==25){m.w(0xa0ad6,900);m.w(0xa0ab4,m.w(0xa0ab4)|0x100u);}

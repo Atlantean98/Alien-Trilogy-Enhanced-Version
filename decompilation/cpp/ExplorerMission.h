@@ -18,6 +18,7 @@ public:
  unsigned backgroundWidth{},backgroundHeight{};std::vector<unsigned> background;
  bool briefing=false,complete=false;
  std::vector<unsigned> kinds;
+ bool praetorian=false;   // a Randomised Praetorian mini-boss is this level's kind 7: named as her, not the Queen
  std::vector<unsigned> order;   // a Randomised campaign's level order (position -> campaign index); empty: the original's
  unsigned index{},remaining{};
  std::string sourceCode;

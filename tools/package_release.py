@@ -138,7 +138,7 @@ END END BLOCK "VarFileInfo" BEGIN VALUE "Translation", 0x409, 1200 END END
     subprocess.run([str(tc / "bin/clang++.exe"), "-std=c++20", "-O2", "-municode", "-mwindows",
                     f"-ffile-prefix-map={ROOT}=.", f"-ffile-prefix-map={tc}=toolchain",
                     "-I", str(ROOT / "decompilation/cpp"), str(ROOT / "tools/package/launcher.cpp"), str(OUT / "launcher.res"),
-                    "-o", str(launcher), "-lcomctl32", "-lcomdlg32", "-lshell32", "-luser32", "-lgdi32", "-luxtheme"], check=True)
+                    "-o", str(launcher), "-lcomctl32", "-lcomdlg32", "-lshell32", "-luser32", "-lgdi32", "-luxtheme", "-lole32", "-luuid"], check=True)
     # linked like the game, against the C++ runtime DLLs beside it rather than one large static program: antivirus
     # machine-learning engines flagged the static launcher (a dropper-like shape) but never the game
     for dll in ("libc++.dll", "libunwind.dll"):

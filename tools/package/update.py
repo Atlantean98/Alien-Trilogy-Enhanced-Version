@@ -29,6 +29,14 @@ DOWNLOADS = f"https://github.com/{REPO}/releases/download/"
 AGENT = "AlienTrilogyLauncher"
 # What a new copy gets from the old one: the imported disc, settings and saves, replays, screenshots and the launcher's choices.
 CARRY = ["GameData", "decompilation/user", "replays", "screenshots", "launcher.cfg"]
+# Not carried: what the new copy builds again itself (its launcher checks GameData and rebuilds these on its first start),
+# and files its check moved aside.
+SKIP = {"GameData/Isolation", "GameData/SURVIVAL", "GameData/SURVIVAL2", "GameData/SURVIVAL3", "GameData/Leftovers"}
+
+
+def carried(path, game):
+    rel = path.relative_to(game).as_posix()
+    return not any(rel == s or rel.startswith(s + "/") for s in SKIP)
 
 
 def version(text):
@@ -137,7 +145,9 @@ def install(tag, root, api=API, downloads=DOWNLOADS):
         os.replace(top, target)
         # 3. carry the player's things over (75-100%)
         files = [(f, target / "game" / f.relative_to(game)) for item in CARRY if (game / item).exists()
-                 for f in ([game / item] if (game / item).is_file() else sorted(p for p in (game / item).rglob("*") if p.is_file()))]
+                 for f in ([game / item] if (game / item).is_file() else sorted(p for p in (game / item).rglob("*") if p.is_file()))
+                 if carried(f, game)]
+        files = [(f, dest) for f, dest in files if not dest.exists()]   # never replace a file the new release ships
         total = sum(f.stat().st_size for f, _ in files) or 1
         done = 0
         for f, dest in files:
@@ -183,7 +193,9 @@ def self_test():
         old = work / "Alien_Trilogy_Enhanced_Version_v0.9.8-beta"
         for rel, text in {"Alien Trilogy Enhanced Version.exe": "old", "game/GameData/package-ready.txt": "ready\n", "game/GameData/PS1/CD/SLUS_000.07": "disc",
                           "game/decompilation/user/settings.txt": "mine", "game/decompilation/user/saves/slot1.sav": "save",
-                          "game/replays/r1.atr": "replay", "game/screenshots/s.png": "shot", "game/launcher.cfg": "2\nupdates 1\n"}.items():
+                          "game/replays/r1.atr": "replay", "game/screenshots/s.png": "shot", "game/launcher.cfg": "2\nupdates 1\n",
+                          "game/GameData/Isolation/1/L901LEV.MAP": "old level", "game/GameData/Leftovers/x/stray.bin": "stray",
+                          "game/decompilation/cpp/build/recovered_world_explorer.exe": "old game"}.items():
             (old / rel).parent.mkdir(parents=True, exist_ok=True); (old / rel).write_text(text)
         out = work / "check.txt"
 
@@ -212,7 +224,8 @@ def self_test():
         for rel in ("game/GameData/PS1/CD/SLUS_000.07", "game/decompilation/user/settings.txt", "game/decompilation/user/saves/slot1.sav",
                     "game/replays/r1.atr", "game/screenshots/s.png", "game/launcher.cfg"):
             expect((new / rel).read_bytes() == (old / rel).read_bytes(), f"{rel} not carried over")
-        expect((new / "game/decompilation/cpp/build/recovered_world_explorer.exe").read_text() == "new game", "new game files missing")
+        expect((new / "game/decompilation/cpp/build/recovered_world_explorer.exe").read_text() == "new game", "an old copy's file replaced one the release ships")
+        expect(not (new / "game/GameData/Isolation").exists() and not (new / "game/GameData/Leftovers").exists(), "generated levels or leftovers were carried over")
         expect((old / "Alien Trilogy Enhanced Version.exe").read_text() == "old", "the old copy was changed")
         expect(Path((old / "game/update_done.txt").read_text()) == launcher, "update_done.txt wrong")
         again = install("v9.9.9-beta", old, api, base)

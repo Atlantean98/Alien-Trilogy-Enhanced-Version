@@ -15,6 +15,20 @@ inline constexpr std::array<ExplorerAspect,6> ExplorerAspects{{
  {16,10,L"16:10"},{21,9,L"21:9"},{32,9,L"32:9"}
 }};
 struct ExplorerViewport {int x,y,width,height;};
+// Integer scaling (Graphics, with the original 240 lines): the largest whole multiple of a 240-line picture of the same
+// shape that fits the viewport, centred in it.
+inline ExplorerViewport explorerIntegerFrame(ExplorerViewport fit){
+ if(fit.height<240)return fit;const int k=fit.height/240,lines=240*k;int across=int((static_cast<long long>(fit.width)*240*2/fit.height+1)/2);if(across*k>fit.width)across=fit.width/k;   /* 1440p: 427 x6 is too wide, so 426 x6 (2556) */
+ const int columns=across*k;return {fit.x+(fit.width-columns)/2,fit.y+(fit.height-lines)/2,columns,lines};
+}
+/* Graphics > Render resolution 1/2..1/6 (issue 74): the picture trimmed to a whole multiple of the divisor, centred, so each
+   world pixel becomes exactly divisor x divisor screen pixels (at most divisor-1 pixels of border) */
+inline ExplorerViewport explorerDivisorFrame(ExplorerViewport fit,int divisor){
+ if(divisor<=1)return fit;const int w=fit.width/divisor*divisor,h=fit.height/divisor*divisor;return {fit.x+(fit.width-w)/2,fit.y+(fit.height-h)/2,w,h};
+}
+inline ExplorerViewport explorerRetroFrame(ExplorerViewport fit,unsigned divisor,bool original,bool integer){
+ return original?(integer?explorerIntegerFrame(fit):fit):explorerDivisorFrame(fit,int(divisor));
+}
 inline ExplorerViewport explorerFit(int width,int height,int ratioX,int ratioY){
  if(!ratioX||!ratioY)return {0,0,width,height};int w=width,h=height;
  if(static_cast<long long>(width)*ratioY>static_cast<long long>(height)*ratioX)w=int(static_cast<long long>(height)*ratioX/ratioY);

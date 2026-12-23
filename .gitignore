@@ -107,3 +107,6 @@ CMakeFiles/
 
 # the libraries ship prebuilt SDL3 binaries the PC build links against
 !/decompilation/third_party/**
+
+# Service Record signing key (release builds): never commit
+decompilation/cpp/ServiceKey.txt

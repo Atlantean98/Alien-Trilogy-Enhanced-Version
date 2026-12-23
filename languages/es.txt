@@ -108,6 +108,96 @@ Minimap: Off
 Minimap: On
 = Minimapa: Sí
 
+Render resolution: Full
+= Resolución de renderizado: Completa
+
+Render resolution: 1/2
+= Resolución de renderizado: 1/2
+
+Render resolution: 1/3
+= Resolución de renderizado: 1/3
+
+Render resolution: 1/4
+= Resolución de renderizado: 1/4
+
+Render resolution: 1/6
+= Resolución de renderizado: 1/6
+
+Render resolution: Original (240 lines)
+= Resolución de renderizado: Original (240 líneas)
+
+Integer scaling: On
+= Escalado entero: Sí
+
+Integer scaling: Off
+= Escalado entero: No
+
+PS1 wobble: On
+= Temblor de PS1: Sí
+
+PS1 dithering: On
+= Tramado de PS1: Sí
+
+PS1 dithering: Off
+= Tramado de PS1: No
+
+Scanlines: On
+= Líneas de escaneo: Sí
+
+Scanlines: Off
+= Líneas de escaneo: No
+
+Scanline strength: 10%
+= Intensidad de líneas: 10%
+
+Scanline strength: 20%
+= Intensidad de líneas: 20%
+
+Scanline strength: 30%
+= Intensidad de líneas: 30%
+
+Scanline strength: 40%
+= Intensidad de líneas: 40%
+
+Scanline strength: 50%
+= Intensidad de líneas: 50%
+
+Scanline strength: 60%
+= Intensidad de líneas: 60%
+
+Scanline strength: 70%
+= Intensidad de líneas: 70%
+
+Scanline strength: 80%
+= Intensidad de líneas: 80%
+
+Scanline strength: 90%
+= Intensidad de líneas: 90%
+
+Scanline strength: 100%
+= Intensidad de líneas: 100%
+
+PS1 wobble: Off
+= Temblor de PS1: No
+
+Draw the 3D world at a whole fraction of the screen for a chunkier look, every pixel the same size; the HUD stays sharp. Original draws 240 lines, as the PlayStation did.
+= Dibuja el mundo 3D a una fracción entera de la pantalla para un aspecto más pixelado, con todos los píxeles del mismo tamaño; el HUD sigue nítido. Original dibuja 240 líneas, como la PlayStation.
+
+With Original render resolution, enlarge the picture by a whole number so every pixel is the same size, with black borders.
+= Con la resolución Original, amplía la imagen por un número entero para que todos los píxeles tengan el mismo tamaño, con bordes negros.
+
+Snap corners to the PlayStation's pixel grid and map textures without perspective, so polygons jitter and warp as on the original.
+= Ajusta los vértices a la rejilla de píxeles de la PlayStation y aplica las texturas sin perspectiva, para que los polígonos tiemblen y se deformen como en el original.
+
+Shade with the PlayStation's 4x4 dither pattern in 15-bit colour, for its grainy, cross-hatched gradients. The HUD stays clean.
+= Sombrea con el patrón de tramado 4x4 de PlayStation en color de 15 bits, para sus degradados granulados y cuadriculados. El HUD sigue limpio.
+
+Dark lines between the original's 240, as an OSSC shows the PlayStation's picture on a modern screen. No tube curve or colour stripes: for those, use the CRT filter.
+= Líneas oscuras entre las 240 originales, como un OSSC muestra la imagen de PlayStation en una pantalla moderna. Sin curvatura de tubo ni franjas de color: para eso, usa el filtro CRT.
+
+How dark the gaps between scanlines are: 10% is faint, 100% black.
+= Lo oscuros que son los huecos entre las líneas de escaneo: 10% es tenue, 100% negro.
+
 A square map in the top-left corner that turns with you, like a small pause map: under mist where you haven't been, unless you have the Auto Mapper or Map: Always. Pickup messages move down below it.
 = Un mapa cuadrado en la esquina superior izquierda que gira contigo, como un pequeño mapa de pausa: bajo la niebla donde no has estado, salvo con el Auto Mapper o Mapa: Siempre. Los mensajes de recogida bajan debajo de él.
 
@@ -159,8 +249,125 @@ Randomised
 The campaign as the original made it.
 = La campaña tal como la hizo el original.
 
-Enemies and items are shuffled: each new game gets its own layout. Every weapon is in the first level, and no Queens appear in normal levels.
-= Se barajan enemigos y objetos: cada partida nueva tiene su propia disposición. Todas las armas están en el primer nivel y no hay Reinas en los niveles normales.
+Shuffle the enemies, items and level order. Choose what gets shuffled, and the seed, on the next page.
+= Baraja los enemigos, los objetos y el orden de los niveles. Elige qué se baraja, y la semilla, en la página siguiente.
+
+Randomiser
+= Aleatoria
+
+Enemies: Shuffled
+= Enemigos: Barajados
+
+Enemies: Original
+= Enemigos: Originales
+
+Items: Shuffled
+= Objetos: Barajados
+
+Items: Original
+= Objetos: Originales
+
+Level order: Shuffled
+= Orden de niveles: Barajado
+
+Level order: Original
+= Orden de niveles: Original
+
+Starting weapons: All four
+= Armas iniciales: Las cuatro
+
+Starting weapons: Original
+= Armas iniciales: Originales
+
+Praetorian mini-boss: On
+= Minijefe Pretoriana: Sí
+
+Praetorian mini-boss: Off
+= Minijefe Pretoriana: No
+
+Elite squads: Off
+= Escuadras de élite: No
+
+Elite squads: Some
+= Escuadras de élite: Algunas
+
+Elite squads: Many
+= Escuadras de élite: Muchas
+
+Skip
+= Saltar
+
+Enter or click: Skip
+= Intro o clic: Saltar
+
+Character: Alien Handler
+= Personaje: Adiestrador de aliens
+
+Character: Soldier
+= Personaje: Soldado
+
+Character: Crew
+= Personaje: Tripulación
+
+Enemy speed: Original
+= Velocidad enemiga: Original
+
+Enemy speed: Fast
+= Velocidad enemiga: Rápida
+
+Enemy speed: Slow
+= Velocidad enemiga: Lenta
+
+Enemy speed: Mixed
+= Velocidad enemiga: Mixta
+
+How fast enemies move. Slow: three quarters of their usual speed. Fast: half as fast again. Mixed: each enemy gets its own speed, from slow to fast. Original: as the level made them. Their attacks are unchanged.
+= Lo rápido que se mueven los enemigos. Lenta: tres cuartos de su velocidad habitual. Rápida: una vez y media más rápidos. Mixta: cada enemigo tiene su propia velocidad, de lenta a rápida. Original: como los hizo el nivel. Sus ataques no cambian.
+
+Off: no elites. Some or Many: each level rolls a chance (Some 5%, Many 15%) that a pair of black-clad alien handlers comes hunting you once, at a random time, arriving out of sight. The next level rolls again. Elites run as fast as the aliens, never stop hunting, take far more punishment, fire four times as often (rounds that take 3 health, and a good chance any shot is a pulse rifle grenade), and drop ammunition for the gun you're shortest on. They don't count towards kills.
+= No: sin élite. Algunas o Muchas: cada nivel tira una probabilidad (Algunas 5 %, Muchas 15 %) de que una pareja de adiestradores de aliens vestidos de negro salga a cazarte una vez, en un momento al azar, apareciendo fuera de tu vista. El siguiente nivel vuelve a tirar. Las élites corren tan rápido como los aliens, nunca dejan de cazarte, aguantan mucho más, disparan cuatro veces más (balas que quitan 3 de salud, y muchos disparos son granadas de rifle de pulsos) y sueltan munición para el arma que más la necesita. No cuentan como bajas.
+
+On: each level with room for her gets a Praetorian, the Queen's black-skinned guardian, in place of one of its enemies (two in the biggest levels). Big and fast, but far easier to kill than the Queen. Never in the Queen's own lairs. Off: no Praetorians.
+= Sí: cada nivel con sitio para ella recibe una Pretoriana, la guardiana negra de la Reina, en lugar de uno de sus enemigos (dos en los niveles más grandes). Grande y rápida, pero mucho más fácil de matar que la Reina. Nunca en las guaridas de la Reina. No: sin Pretorianas.
+
+Praetorian
+= Pretoriana
+
+Seed: Random
+= Semilla: Aleatoria
+
+Seed
+= Semilla
+
+Start game
+= Empezar
+
+Enemies: Aliens only
+= Enemigos: Solo alienígenas
+
+Enemies: Humanoids only
+= Enemigos: Solo humanoides
+
+Enemies: Facehuggers only
+= Enemigos: Solo facehuggers
+
+Shuffled: each enemy becomes a random kind, alien or human. Aliens only or Humanoids only: every one becomes an alien, or a guard, soldier, synthetic or handler. Facehuggers only: every one becomes a facehugger, and every crate hides one more. No Queens in normal levels, and missions change to match. Original: as the original put them.
+= Barajados: cada enemigo se convierte en un tipo al azar, alienígena o humano. Solo alienígenas o Solo humanoides: todos se convierten en alienígenas, o en guardias, soldados, sintéticos o adiestradores. Solo facehuggers: todos se vuelven facehuggers, y cada caja esconde uno más. No hay Reinas en los niveles normales, y las misiones se adaptan. Originales: como los puso el original.
+
+Shuffled: weapons, ammunition, health, armour and equipment swap places. ID tags only go where you can always reach them, and batteries never move. Original: items stay put.
+= Barajados: armas, munición, salud, armadura y equipo cambian de sitio. Las placas de identificación solo van donde siempre puedas alcanzarlas, y las baterías nunca se mueven. Originales: los objetos se quedan donde están.
+
+Shuffled: levels come in a random order inside their own section (Colony, Prison, Bone Ship). Boss levels and bonus stages stay where they are. Original: the usual order.
+= Barajado: los niveles llegan en orden aleatorio dentro de su sección (Colonia, Prisión, Nave de hueso). Los niveles de jefe y los niveles extra se quedan en su sitio. Original: el orden de siempre.
+
+All four: the shotgun, pulse rifle, flamethrower and smartgun are all in the first level you play. Original: weapons turn up where the level puts them.
+= Las cuatro: la escopeta, el rifle de pulsos, el lanzallamas y el smartgun están todos en el primer nivel que juegas. Originales: las armas aparecen donde las pone el nivel.
+
+Random: every game gets a new layout. Press Enter to type a seed, so you can play a layout again or share it; the same seed and settings give the same game. Left or Right sets it back to Random.
+= Aleatoria: cada partida tiene una disposición nueva. Pulsa Intro para escribir una semilla, y así repetir o compartir una disposición; la misma semilla y los mismos ajustes dan la misma partida. Izquierda o Derecha vuelve a Aleatoria.
+
+Begin the Randomised campaign with these settings.
+= Empieza la campaña aleatoria con estos ajustes.
 
 Continue
 = Continuar
@@ -2663,9 +2870,6 @@ Win a Survival arena in online co-op (not yet available)
 
 Kill 250 enemies in one Survival run
 = Mata a 250 enemigos en una partida
-
-Start game
-= Empezar
 
 Load game
 = Cargar

@@ -10,12 +10,18 @@ ExplorerChunks explorerChunks(const std::filesystem::path& path){auto data=explo
 ExplorerTextures::~ExplorerTextures(){for(auto& [key,page]:pages)ExplorerHdTextures::current().unbind(&page);}
 void ExplorerTextures::load(const std::filesystem::path& path,int transparentIndex){
     for(auto& [key,page]:pages)ExplorerHdTextures::current().unbind(&page);pages.clear();rects.clear();auto chunks=explorerChunks(path);auto word=[](const auto& b,size_t p){if(p+2>b.size())throw std::runtime_error("Truncated texture descriptor");return unsigned(b[p])|(unsigned(b[p+1])<<8);};
+    // The PS1's texture files mark see-through texels black (colour 0); the DOS game's (its network maps, L900-L909) mark
+    // them magenta and use black as a colour - there a quarter of every wall is black. A file with any magenta texel keeps
+    // its black solid.
+    bool magentaKey=false;
+    for(auto& [tag,data]:chunks)if(tag.starts_with("TP")&&!magentaKey){auto palette=chunks.find("CL"+tag.substr(2));if(palette==chunks.end()||palette->second.size()<4)continue;const unsigned colors=data.size()==32768?16:256;
+        for(unsigned i=0;i<65536&&!magentaKey;++i){unsigned index=data.size()==65536?data[i]:(data[i/2]>>((i&1)*4))&15;const size_t offset=4+index*2;if(offset+2<=palette->second.size()&&((unsigned(palette->second[offset])|(unsigned(palette->second[offset+1])<<8))&0x7fff)==0x7c1f)magentaKey=true;}(void)colors;}
     for(auto& [tag,data]:chunks)if(tag.starts_with("TP")){
         unsigned page=unsigned(std::stoi(tag.substr(2)));auto palette=chunks.find("CL"+tag.substr(2));if(palette==chunks.end()||palette->second.size()<36)throw std::runtime_error("Texture palette missing");if(data.size()!=65536&&data.size()!=32768)throw std::runtime_error("Unexpected texture page extent");
         unsigned colors=data.size()==32768?16:256, banks=word(palette->second,0);
         if(!banks||4ull+banks*colors*2ull>palette->second.size())throw std::runtime_error("Truncated texture palettes");
         for(unsigned bank=0;bank<banks;++bank){auto& out=pages[page*256+bank];out.resize(65536);ExplorerHdTextures::current().bind(&out,ExplorerHdTextures::key(data.data(),data.size(),palette->second.data()+4+bank*colors*2,colors*2));
-            for(unsigned i=0;i<65536;++i){unsigned index=data.size()==65536?data[i]:(data[i/2]>>((i&1)*4))&15;auto offset=4+(bank*colors+index)*2;auto c=word(palette->second,offset);out[i]=(int(index)==transparentIndex?0u:((c==0||(c&0x7fff)==0x7c1f)?0u:0xff000000u))|(((c&31)*255/31)<<16)|((((c>>5)&31)*255/31)<<8)|(((c>>10)&31)*255/31);if(int(index)==transparentIndex)out[i]=0;}
+            for(unsigned i=0;i<65536;++i){unsigned index=data.size()==65536?data[i]:(data[i/2]>>((i&1)*4))&15;auto offset=4+(bank*colors+index)*2;auto c=word(palette->second,offset);out[i]=(int(index)==transparentIndex?0u:(((c==0&&!magentaKey)||(c&0x7fff)==0x7c1f)?0u:0xff000000u))|(((c&31)*255/31)<<16)|((((c>>5)&31)*255/31)<<8)|(((c>>10)&31)*255/31);if(int(index)==transparentIndex)out[i]=0;}
         }
     }
     for(auto& [tag,data]:chunks)if(tag.starts_with("BX")){unsigned count=word(data,0),page=unsigned(std::stoi(tag.substr(2)));if(2ull+count*6>data.size())throw std::runtime_error("Invalid BX texture rectangles");for(unsigned i=0;i<count;++i){auto p=2+i*6;unsigned bank=chunks.at("TP"+tag.substr(2)).size()==32768?word(data,p+4):0,key=page*256+bank;if(!pages.contains(key))throw std::runtime_error("Texture rectangle palette missing");rects.push_back({key,data[p],data[p+1],unsigned(data[p+2])+1,unsigned(data[p+3])+1});}}

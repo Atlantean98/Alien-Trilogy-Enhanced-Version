@@ -64,6 +64,11 @@ public:
     unsigned attachments{},completedAttachments{};
     std::vector<unsigned> active() const;
     const ExplorerSprite& sprite(unsigned entity);
+    static constexpr unsigned EliteGrenadeChance=40;   /* percent of an elite's rounds that go as grenades, besides a handler's own grenade attacks */
+    std::vector<unsigned> praetorians,elites;   /* elites: a Randomised Elite squad's members (LevelExplorer), drawn black-clad */
+    static ExplorerSprite eliteFrame(const ExplorerSprite& base);
+    unsigned spawnExtraEnemy(unsigned index);   /* a Randomised Praetorian mini-boss (LevelExplorer): drawn from the Queen's frames, blue-black and with thicker arms and legs */
+    static ExplorerSprite praetorianFrame(const ExplorerSprite& queen);
     // Development: every animation frame of the enemies now in the level (their animation tables walked), decoded.
     std::vector<const ExplorerSprite*> levelFrames();
     bool throwGrenade(const trilogy::original::Vec3s&,int yaw,int pitch,bool pulse,short movement=0,bool rocket=false);
@@ -97,6 +102,18 @@ public:
     std::map<unsigned,MuzzleShot> muzzleShots;
     std::set<unsigned> playerRounds;   // the player's own pistol, pulse rifle and smartgun rounds in flight (drawn from the gun up close)
     static MuzzleShot muzzleOffset(unsigned kind);
+    // Spent casings (PS1 0x80025280, after every pistol and shotgun round): a pistol casing (kind 21, PICKMOD M027 at half
+    // size) or a shotgun shell (kind 20, M026), thrown from in front of the eye, falling 6 a tick and spinning, gone after 32
+    // ticks. The original keeps them in its projectile pool; here they are drawn only, so they take no random numbers and
+    // no pool records from the game (replays, co-op and save states are unchanged).
+    struct Casing {double x,y,z,vx,vy,vz,px,py,pz;unsigned short ax,ay,az,pax,pay;unsigned life;bool shell;};
+    std::vector<Casing> casings;unsigned casingSeed=0x2545f491u;
+    void ejectCasing(bool shell,int yaw,int pitch,short movement);
+    // Where an acid, blood or synthetic drop lands (PS1 0x80024b64): an 8-frame splash task (0x8003fc4c/fcc0/fd34, drawn by
+    // 0x8003f8c0), 2 ticks a frame. Drawn only, as the casings.
+    struct Splash {int x,y,z;unsigned kind,age;};
+    std::vector<Splash> splashes;
+    void tickEffects();   // casings and splashes, once a game tick (tickProjectiles)
 private:
     std::map<unsigned,unsigned> squadHealth, squadCooldown;
     // Extermination: ticks of the firing pose / of the pain flash per ally; the target each alien chose (0 = the
@@ -113,12 +130,15 @@ private:
     unsigned exterminationVictim(unsigned alien,const trilogy::original::Vec3s& player,unsigned playerHealth);
     using Mem=trilogy::original::PlayerControlMemory;
     Mem m;std::filesystem::path root;trilogy::original::PlayerControlService services,survivalServices;
+public:
+    void hurtPlayer(unsigned amount){services(m,0x3dee8,amount,4,0);}   /* split-screen Deathmatch: another player's hit, through the original damage routine (armour, pain sound) */
+private:
     std::array<short,4096> sine{};unsigned ticks{},fireCooldown{};
     std::map<std::string,std::vector<std::vector<unsigned char>>> bundles;
     std::map<unsigned,unsigned> sectionForGroup;
     std::map<unsigned,bool> rawForGroup;
     std::map<std::string,std::vector<unsigned>> bundlePalettes;
-    std::map<unsigned,ExplorerSprite> sprites;std::map<unsigned,unsigned> ventOriginCells;
+    std::map<unsigned,ExplorerSprite> sprites,praetorianSprites,eliteSprites;std::map<unsigned,unsigned> ventOriginCells;
     unsigned perchedQueen{};
     std::map<unsigned,unsigned> survivalShotProjectiles;
     std::set<unsigned> survivalShotsHit;

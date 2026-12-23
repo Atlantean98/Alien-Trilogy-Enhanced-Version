@@ -207,6 +207,7 @@ bool ExplorerEnemies::lineOfSight(unsigned e,int yaw,unsigned distance)const{
     const auto step=rot(yaw+2048,256),left=rot(yaw+1024,200),right=rot(yaw+3072,200);
     int rays[2][2]={{m.s(e)+left[0],m.s(e+4)+left[2]},{m.s(e)+right[0],m.s(e+4)+right[2]}};
     const bool ceilingWalker=m.b(e+0x6c)&8,queen=m.b(e+0x74)==7;const int up=ceilingWalker?512:256,down=ceilingWalker?2048:1024;
+    const int headroom=queen?int(3072L*std::max<int>(1,m.w(e+0xb4))/2816):0;   /* the Queen's 3072 at her scale of 2816; a Randomised Praetorian (scale 2400) needs 2618 */
     int steps=int(distance>>8);if(steps<2)steps=2;
     const unsigned width=m.w(0xa0c30),height=m.w(0xa0c32),grid=m.d(0xa0c40),own=m.d(e+0x78);
     LevelGrid level{std::uint16_t(width),std::uint16_t(height),std::span<LevelCell>(reinterpret_cast<LevelCell*>(const_cast<std::uint8_t*>(m.bytes.data())+grid),size_t(width)*height)};
@@ -218,9 +219,9 @@ bool ExplorerEnemies::lineOfSight(unsigned e,int yaw,unsigned distance)const{
             const unsigned cell=grid+((z>>9)*width+(x>>9))*16,attr=m.b(cell+10);
             if(attr>=20&&attr<45)return false;
             if(cell!=own&&m.b(cell+12))return false;
-            if(attr>=45){const int floor=floorHeight(level,x,z);if(queen&&ceilingHeight(level,x,z)<floor+3072)return false;y=floor;continue;}
+            if(attr>=45){const int floor=floorHeight(level,x,z);if(queen&&ceilingHeight(level,x,z)<floor+headroom)return false;y=floor;continue;}
             const int ceiling=ceilingHeight(level,x,z);int next=ceiling;
-            if(!ceilingWalker){if(ceiling<y+m.s(e+10))return false;if(queen&&ceiling<y+3072)return false;next=floorHeight(level,x,z);}
+            if(!ceilingWalker){if(ceiling<y+m.s(e+10))return false;if(queen&&ceiling<y+headroom)return false;next=floorHeight(level,x,z);}
             if(next>y&&next-y>up)return false;
             if(next<y&&y-next>down)return false;
             y=next;
@@ -326,7 +327,7 @@ PlayerControlResult ExplorerEnemies::external(Mem&,unsigned r,unsigned a,unsigne
         case 0x3b61c:if(droppedItem)droppedItem(a);return {};
         case 0x2a4e8:impactSparks(a,b);return {};   // issue 28: the impact sparks the port never threw
         case 0x2a6e0:hitParticles(a,b);return {};
-        case 0x2a684:return {};   // a landed particle's small world effect (no host drawing yet)
+        case 0x2a684:{const auto pos=m.d(a);if(splashes.size()<256)splashes.push_back({m.s(pos),m.s(pos+2),m.s(pos+4),m.b(a+0x1e),0});return {};}   // 0x80024b64: a landed drop's splash
         case 0x2acac:case 0x41044:case 0x2d004:case 0x44fa0:return {};
         case 0x40db0:if(projectileAction)projectileAction(a);return {};
         case 0x406ec:if(levelAction)levelAction(a);return {};
@@ -335,6 +336,7 @@ PlayerControlResult ExplorerEnemies::external(Mem&,unsigned r,unsigned a,unsigne
         case 0x2a3e0:if(explosion)explosion(static_cast<short>(a),static_cast<short>(b),static_cast<short>(c));return {};
         case 0x2fe00:return {attach(a)?0xffffffffu:0u,0};
         case 0x2a8bc:{ // 0x80024e00: enemy bullet projectile (kind 5)
+            if(std::find(elites.begin(),elites.end(),a)!=elites.end()&&(nextGameRandom(m)>>4)%100<EliteGrenadeChance){--effects[r];return external(m,0x2ab70,a,b,c);}   /* a Randomised Elite: a round can go as a pulse rifle grenade (the game's own random numbers, so saves and replays agree) */
             auto p=acquireProjectile(m);if(!p)return {};
             auto pos=m.d(p),vel=m.d(p+4);
             m.w(pos,m.w(a));m.w(pos+2,m.w(a+2)+(m.b(a+0x74)==11?704:576));m.w(pos+4,m.w(a+4));
@@ -345,7 +347,7 @@ PlayerControlResult ExplorerEnemies::external(Mem&,unsigned r,unsigned a,unsigne
             auto v=rotateVector({pitch,0,0},{0,0,short(m.s(a+0x4c)+128)},sine);
             v=rotateVector({0,yaw,2048},v,sine);
             for(unsigned i=0;i<3;++i)m.w(vel+i*2,v[i]);
-            m.b(p+0x1c,64);m.b(p+0x1d,64);m.b(p+0x1e,5);m.w(p+0x1a,1);
+            m.b(p+0x1c,64);m.b(p+0x1d,64);m.b(p+0x1e,5);m.w(p+0x1a,std::find(elites.begin(),elites.end(),a)!=elites.end()?3:1);   /* a Randomised Elite's rounds take 3 health, not 1 */
             m.w(p+0x10,0);m.w(p+0x12,yaw);m.w(p+0x14,0);m.b(p+0x20,0);
             int cx=(m.s(pos)+m.w(0xa0c34))>>9,cz=(m.s(pos+4)+m.w(0xa0c36))>>9;
             if(cx<0||cz<0||cx>=m.w(0xa0c30)||cz>=m.w(0xa0c32)){releaseProjectile(m,p);return {};}
@@ -747,7 +749,11 @@ const ExplorerSprite& ExplorerEnemies::sprite(unsigned e){
     auto table=m.d(e+0x7c);if(table==0x9c324)kind=8;else if(table==0x9c37c)kind=9;
     auto entry=table+m.w(e+0xc4)*8;
     // A frame that cannot be decoded is drawn as nothing (and logged once), never thrown from the middle of a frame.
-    try{return frameSprite(kind,m.d(entry),m.d(entry+4),frame);}
+    try{auto& base=frameSprite(kind,m.d(entry),m.d(entry+4),frame);
+        if(kind>=11&&kind<=14&&std::find(elites.begin(),elites.end(),e)!=elites.end()){const unsigned key=frame^(kind<<24);
+            if(auto it=eliteSprites.find(key);it!=eliteSprites.end())return it->second;return eliteSprites.emplace(key,eliteFrame(base)).first->second;}
+        if(kind!=7||std::find(praetorians.begin(),praetorians.end(),e)==praetorians.end())return base;
+        if(auto it=praetorianSprites.find(frame);it!=praetorianSprites.end())return it->second;return praetorianSprites.emplace(frame,praetorianFrame(base)).first->second;}
     catch(const std::exception& error){
         static std::set<unsigned> logged;
         if(logged.insert(frame^(kind<<24)).second)std::ofstream(root/"decompilation/reports/runtime-errors.log",std::ios::app)<<"sprite kind "<<kind<<" frame "<<frame<<": "<<error.what()<<'\n';ExplorerDiagnostics::error("sprite kind "+std::to_string(kind)+" frame "+std::to_string(frame)+": "+error.what());
@@ -762,6 +768,43 @@ std::vector<const ExplorerSprite*> ExplorerEnemies::levelFrames(){
                 unsigned count=program>group&&(program-group)%12==0?std::min(256u,(program-group)/12):1;
                 for(unsigned i=0;i<count;++i){try{auto& s=frameSprite(k,group,program,group+i*12);if(s.width)out.push_back(&s);}catch(const std::exception&){}}}}}
     return out;
+}
+// The Praetorian mini-boss: the Queen's frame with glossy blue-black skin (each pixel's brightness, dimmed, steel-blue,
+// its highlights kept) and thicker arms and legs (everything below the head and crest, the lower 70% of the frame, spread sideways at its edges).
+ExplorerSprite ExplorerEnemies::praetorianFrame(const ExplorerSprite& queen){
+    ExplorerSprite out=queen;
+    for(auto& p:out.pixels){if(!p)continue;const int r=(p>>16)&255,g=(p>>8)&255,b=p&255,light=(r*30+g*59+b*11)/100;
+        const int v=light*32/100+std::max(0,light-150)*9/10;   /* dark body, the ridges' highlights kept and brightened */
+        p=(p&0xff000000u)|unsigned(std::min(255,v*78/100))<<16|unsigned(std::min(255,v*88/100))<<8|unsigned(std::min(255,v*118/100+4));}
+    const unsigned w=out.width,h=out.height,from=h*30/100,reach=std::max(1u,w/60);
+    for(unsigned pass=0;pass<reach;++pass){const auto before=out.pixels;
+        for(unsigned y=from;y<h;++y)for(unsigned x=0;x<w;++x){const unsigned i=y*w+x;if(before[i])continue;
+            const unsigned left=x?before[i-1]:0,right=x+1<w?before[i+1]:0;if(!left&&!right)continue;
+            const unsigned c=left&&right?((left>>1)&0x7f7f7f7fu)+((right>>1)&0x7f7f7f7fu)|0xff000000u:left?left:right;
+            out.pixels[i]=(c&0xff000000u)|((c&0xfefefe)>>1)+((c&0xfcfcfc)>>2);}}   /* the added edge a little darker, 3/4 */
+    return out;
+}
+// A Randomised Elite (an alien handler): its own frame in black armour (each pixel's brightness, well dimmed, a cold
+// blue-black, a little sheen kept), its red trim still red and the muzzle flash (bright yellow-white) left as it is.
+ExplorerSprite ExplorerEnemies::eliteFrame(const ExplorerSprite& base){
+    ExplorerSprite out=base;
+    for(auto& p:out.pixels){if(!p)continue;const int r=(p>>16)&255,g=(p>>8)&255,b=p&255,light=(r*30+g*59+b*11)/100;
+        if(r>=200&&g>=150&&r>=b+50)continue;
+        if(r>=g+60&&r>=b+60){p=(p&0xff000000u)|unsigned(r*85/100)<<16|unsigned(g*70/100)<<8|unsigned(b*70/100);continue;}   /* the red trim stays red */
+        const int v=light*22/100+std::max(0,light-200)*4/10;   /* the white armour goes black, a little sheen on its edges */
+        p=(p&0xff000000u)|unsigned(std::min(255,v*84/100))<<16|unsigned(std::min(255,v*92/100))<<8|unsigned(std::min(255,v*110/100+3));}
+    return out;
+}
+// An enemy added to a campaign level after it started (Randomised Elite squads): a clean slot, as Survival's spawns, but the
+// level's own movement rules stay (spawnSurvivalEnemy switches every enemy to Survival's).
+unsigned ExplorerEnemies::spawnExtraEnemy(unsigned index){
+    const auto slot=m.d(0x2365d8);
+    if(index>=m.w(0x2365f0)||!slot)return 0;
+    const auto next=m.d(slot+200);const auto poolIndex=m.b(slot+0x70);
+    stalledTicks[(slot-0x300000)/208]=0;std::fill_n(m.bytes.begin()+slot,208,0);m.d(slot+200,next);m.b(slot+0x70,poolIndex);
+    const auto enemy=spawnEnemyFromRecord(m,static_cast<std::uint16_t>(index),services);
+    if(enemy&&!m.d(enemy+0x90)){updateEnemyPlayerDistance(m,enemy);updateEnemyFacing(m,enemy,services);}
+    return enemy;
 }
 const ExplorerSprite& ExplorerEnemies::frameSprite(unsigned kind,unsigned group,unsigned program,unsigned frame){
     auto key=frame^(kind<<24);if(sprites.contains(key))return sprites.at(key);const char* bundle=kind==2&&(group==m.d(0x9c284)||group==m.d(0x9c28c))?"FINGERS":names[kind];loadBundle(bundle);auto& sections=bundles.at(bundle);unsigned section=0;
@@ -955,6 +998,7 @@ void ExplorerEnemies::crateEnemy(unsigned object,unsigned index){
 // Playable weapon path: recovered projectile flight, collision, damage and pain
 // gates. The older shoot() helper is retained solely for existing AI fixtures.
 void ExplorerEnemies::tickProjectiles(){
+ tickEffects();
  // Hazard puffs cannot cross solid world cells, including closed doors.
  for(auto p=m.d(0x236300);p;){auto next=m.d(p+36);unsigned kind=m.b(p+30);if(kind==14||kind==16||kind==17||kind==18){auto pos=m.d(p),vel=m.d(p+4);int dx=m.s(vel),dz=m.s(vel+4);unsigned samples=std::max(std::abs(dx),std::abs(dz))/64+1;bool blocked=false;for(unsigned i=1;i<=samples;++i){int x=(m.s(pos)+dx*int(i)/int(samples)+m.w(0xa0c34))>>9,z=(m.s(pos+4)+dz*int(i)/int(samples)+m.w(0xa0c36))>>9;if(x<0||z<0||x>=m.w(0xa0c30)||z>=m.w(0xa0c32)){blocked=true;break;}auto c=m.d(0xa0c40)+(z*m.w(0xa0c30)+x)*16;if((!ventOriginCells.contains(p)||ventOriginCells.at(p)!=c)&&((m.b(c+7)&128)||m.b(c+10)==20||m.b(c+13)<=m.b(c+11))){blocked=true;break;}}if(blocked){unlinkProjectile(m,p,services);releaseProjectile(m,p);}}p=next;}
  unsigned beforeHazardHealth=health(),beforeHazardArmor=m.w(0xa0aba);
@@ -1076,8 +1120,28 @@ bool ExplorerEnemies::fireWeapon(const Vec3s& position,int yaw,int pitch,unsigne
     ammoUsed+=used;
  }
  ++shots;
+ if((weapon==0||weapon==1)&&!rocketMan&&!survivalSkullEnabled(survivalSkulls,RocketManSkull))ejectCasing(weapon==1,yaw,pitch,movement);   // 0x8002576c/0x800257d4 then 0x80025280
  constexpr unsigned noise[]={128,512,320,512,128};
  m.w(0xa0adc,noise[weapon]);return true;
+}
+
+// 0x80025280: the camera point (0,200,640) turned by the view pitch, then by the facing +64; the throw (0,-48,speed+8) turned
+// by the pitch, then by the facing +128 plus 0-127; spin angles 0-4095 on two axes; 32 ticks.
+void ExplorerEnemies::ejectCasing(bool shell,int yaw,int pitch,short movement){
+ if(casings.size()>=64)casings.erase(casings.begin());
+ auto random=[&]{casingSeed=casingSeed*1103515245u+12345u;return (casingSeed>>16)&0x7fffu;};
+ const short view=short(pitch&4095);
+ auto offset=rotateVector({view,0,0},{0,200,640},sine);offset=rotateVector({0,short((yaw+64)&4095),2048},offset,sine);
+ auto velocity=rotateVector({view,0,0},{0,-48,short(movement+8)},sine);velocity=rotateVector({0,short((yaw+128+int(random()&127))&4095),2048},velocity,sine);
+ Casing c{};c.x=m.s(0xa0a20)+offset[0];c.y=m.s(0xa0a22)+offset[1];c.z=m.s(0xa0a24)+offset[2];c.px=c.x;c.py=c.y;c.pz=c.z;
+ c.vx=velocity[0];c.vy=velocity[1];c.vz=velocity[2];c.ax=c.pax=static_cast<unsigned short>(random()&4095);c.ay=c.pay=static_cast<unsigned short>(random()&4095);c.az=0;c.life=32;c.shell=shell;
+ casings.push_back(c);
+}
+void ExplorerEnemies::tickEffects(){
+ for(auto& c:casings){c.px=c.x;c.py=c.y;c.pz=c.z;c.pax=c.ax;c.pay=c.ay;c.x+=c.vx;c.y+=c.vy;c.z+=c.vz;c.vy-=6;c.ax=static_cast<unsigned short>((c.ax+64)&4095);c.ay=static_cast<unsigned short>((c.ay+96)&4095);--c.life;}
+ std::erase_if(casings,[](const Casing& c){return !c.life;});
+ for(auto& s:splashes)++s.age;
+ std::erase_if(splashes,[](const Splash& s){return s.age>=16;});
 }
 
 // Player constructors 0x2be10 (pulse grenade) and 0x2c160 (seismic charge).

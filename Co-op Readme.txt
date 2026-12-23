@@ -1,5 +1,8 @@
-Alien Trilogy: Enhanced Version - online co-op
-==============================================
+Alien Trilogy: Enhanced Version - online co-op and Deathmatch
+=============================================================
+
+Deathmatch has its own section further down; hosting and joining work the same
+way for both.
 
 Two players fight the same enemies through the full campaign, from the first
 mission to the end of Section 3, or team up in Survival (Classic Survival or
@@ -28,10 +31,13 @@ Starting a game
 6. Host: press Enter to reveal the briefing, then Enter again to begin.
 
 For computers on the same home network, use the host computer's LAN IPv4.
-For different houses, use the host's public IPv4. The host's router must forward
-the chosen TCP port to the host computer, and Windows Firewall must allow the
-connection. Router setup varies; the game does not change your router or
-firewall settings. Some connections use CGNAT and cannot accept direct
+For different houses, use the host's public IPv4. The host's router must let the
+chosen TCP port through to the host computer, and Windows Firewall must allow
+the connection. By default (Router port: Open automatically (UPnP) on the co-op
+page) the game asks the host's router to open that one port while hosting, and
+closes it again afterwards. The lobby says whether it worked. To leave your
+router alone, set it to "I forward it myself" and forward the port by hand.
+The game never changes your firewall settings. Some connections use CGNAT and cannot accept direct
 incoming connections without an ISP change or a suitable VPN/relay. Entering
 an IP address alone cannot bypass those network restrictions.
 
@@ -56,6 +62,21 @@ Rules
 Team points: regular enemy kill 100; egg 50; queen 1,000; personal pickup 10;
 passed mission 1,000; death -100. The total cannot fall below zero.
 Individual kill/death totals appear alongside the shared score.
+
+Online Deathmatch (2 to 8 players)
+----------------------------------
+- On the co-op page set the mode to Deathmatch or Team Deathmatch, pick a map and
+  a kill limit, then host. One invitation code works for every guest.
+- In the lobby each player picks a character (Alien Handler, Soldier or Crew; they
+  look different but are equally easy to hit) and, in Team Deathmatch, a team.
+  Everyone chooses Ready, then the host starts. A match can't be joined midway.
+- Five maps are built in and use your own PlayStation levels. Five more come from
+  the DOS version, if you own it: use ADD DOS DEATHMATCH MAPS (OPTIONAL) in the
+  launcher. Every player needs them to play on those.
+- Fallen players come back after a few seconds. Teammates can't hurt each other.
+- Most Modern Enhancements settings are the same for everyone during a match;
+  your own come back afterwards.
+- The host runs the match, so guests feel their distance from the host as lag.
 
 Connection security
 -------------------

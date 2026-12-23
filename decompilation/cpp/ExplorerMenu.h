@@ -9,6 +9,7 @@
 #include "ExplorerPrompts.h"
 #include "ExplorerController.h"
 #include "ExplorerPresentation.h"
+#include "ExplorerService.h"
 #include <array>
 #include <functional>
 // The title-screen pages: the main menu, Play Game and its Multiplayer page share the title art and layout.
@@ -36,8 +37,11 @@ public:
  unsigned survivalSkulls=0,survivalRunIndex=0;
  std::vector<SurvivalRun> survivalRuns;
  std::filesystem::path survivalHistoryPath()const{return root/"survival_history.txt";}
- enum Command {None,Start,Resume,Load1,Load2,Load3,Save1,Save2,Save3,Display,Quit,Apply,Restart,Weapon0,Weapon1,Weapon2,Weapon3,Weapon4,NextMission,LoadPassword,CheatsChanged,UseBattery,CoopHost,CoopJoin,CoopStart,CoopReady,CoopLeave,CoopCopyInvite,CoopPasteInvite,CoopAdvance,MainMenu,SurvivalStart,ReplayWatch,ReplayScreenshots,QueensRevengeStart,IsolationStart,IsolationContinue,ExterminationSave1,ExterminationSave2,ExterminationSave3,ExterminationLoad1,ExterminationLoad2,ExterminationLoad3,StateSave1,StateSave2,StateSave3,StateLoad1,StateLoad2,StateLoad3,SplitOpen,SplitContinue,SplitNew,SplitSurvival,SplitQueensRevenge};
- bool coopSession=false;bool coopHost=false,coopConnected=false,coopReady=false,coopFinished=false;unsigned coopDifficulty=1,coopMode=0;std::wstring coopStatus,coopScoreText;std::wstring coopAddress=L"127.0.0.1",coopPort=L"27871",coopInvitation;int coopEditing=-1;
+ enum Command {None,Start,Resume,Load1,Load2,Load3,Save1,Save2,Save3,Display,Quit,Apply,Restart,Weapon0,Weapon1,Weapon2,Weapon3,Weapon4,NextMission,LoadPassword,CheatsChanged,UseBattery,CoopHost,CoopJoin,CoopStart,CoopReady,CoopLeave,CoopCopyInvite,CoopPasteInvite,CoopAdvance,MainMenu,SurvivalStart,ReplayWatch,ReplayScreenshots,QueensRevengeStart,IsolationStart,IsolationContinue,ExterminationSave1,ExterminationSave2,ExterminationSave3,ExterminationLoad1,ExterminationLoad2,ExterminationLoad3,StateSave1,StateSave2,StateSave3,StateLoad1,StateLoad2,StateLoad3,SplitOpen,SplitContinue,SplitNew,SplitSurvival,SplitQueensRevenge,SplitDeathmatch,CoopTeam,CoopCharacter};
+ bool coopSession=false;bool coopHost=false,coopConnected=false,coopReady=false,coopFinished=false;unsigned coopDifficulty=1,coopMode=0,coopTeam=0;bool coopUpnp=true;
+ unsigned coopCharacter=0;   /* online Deathmatch: how the others see you (0 Alien Handler, 1 Soldier, 2 Crew: the Recreation Rooms security guards) */
+ static const wchar_t* characterName(unsigned c){return c==1?L"Soldier":c==2?L"Crew":L"Alien Handler";}
+   /* host: open the port on the router (UPnP) */   /* coopMode 3 Deathmatch, 4 Team Deathmatch (up to 8 players); coopTeam: 0 red, 1 blue */std::wstring coopStatus,coopScoreText;std::wstring coopAddress=L"127.0.0.1",coopPort=L"27871",coopInvitation;int coopEditing=-1;
  std::vector<ExplorerMonitor> monitors;std::string monitorDevice;void refreshMonitors(){monitors=explorerMonitors();}
  bool usingController=false,playstationPrompts=false;void drawPrompts(HDC dc,int width,int top,double scale,const std::vector<ExplorerPrompt>& prompts)const{explorerDrawPrompts(dc,originalFont,prompts,playstationPrompts,width,top,scale);}
  int continueSlot=-1;std::string continueCode;void refreshContinue();
@@ -55,7 +59,15 @@ public:
  void showResults(const std::array<unsigned,3>&,bool passed=true,unsigned required=0);bool resultsReady()const;
  // Split-screen (ExplorerSplitScreen.inc): the Survival page starts a split-screen run when it was opened from Split-screen;
  // splitSession while one runs (its results and pause pages say main menu, not lobby); the players panel and the save line.
- bool splitSurvival=false,splitSession=false;std::function<std::wstring()> splitPlayers,splitSaveLine;
+ bool splitSurvival=false,splitSession=false;unsigned versusMap=0,versusLimit=1;std::function<std::wstring(unsigned)> versusMapName;std::function<bool(unsigned)> versusMapAvailable;unsigned nextVersusMap(int direction)const{unsigned m=versusMap%10;for(unsigned i=0;i<10;++i){m=unsigned((int(m)+10+direction)%10);if(!versusMapAvailable||versusMapAvailable(m))return m;}return versusMap%10;}   /* skips the DOS-only maps a player lacks */struct MapPicture {unsigned width=0,height=0;std::vector<unsigned> pixels;unsigned long long tried=0;};std::array<MapPicture,10> versusPreviews;std::function<bool(unsigned,MapPicture&)> versusPreview;struct LobbySeat {unsigned id=0,ready=0,team=0,exp=0;std::wstring name;unsigned character=0;};std::vector<LobbySeat> lobbySeats;std::wstring lobbyNote;unsigned lobbyYou=0;   /* the online Deathmatch lobby, as the connection last saw it */
+ bool versusLobby()const{return page=="coop-lobby"&&coopMode>=3&&!lobbySeats.empty();}void drawVersusLobby(HDC dc,int width,int height);   /* the Deathmatch lobby's picture of each map, made by the game from the installed data */   /* split-screen Deathmatch: map and kill limit (5/10/15/25) */
+ std::function<std::wstring()> splitPlayers,splitSaveLine;
+ // Player names and the Service Record (ExplorerService.h): player 1 is this PC's player, asked for on first start;
+ // player 2 is split-screen's (a saved name or a guest). serviceSaves is off in self-tests, so they never touch the file.
+ std::vector<ServiceRecord> service;std::array<std::wstring,2> playerNames;std::filesystem::path servicePath;bool serviceSaves=false;unsigned serviceRejected=0;
+ std::wstring nameText;unsigned nameTarget=0,nameKey=0;bool nameShift=true,nameTyped=false,nameFirst=false;
+ void loadService();void saveService()const;void askName();void editName(unsigned target);void finishName();std::wstring displayName(unsigned id)const;
+ std::wstring serviceSummary()const;std::wstring leaderboardSummary()const;void nameKeyPress(unsigned key);void drawNameEntry(HDC dc,int width,int height);
  void enterPage(const std::string& name){enter(name);}
  mutable int lastDescriptionTop=0;   /* the description box's top as last drawn (it grows to fit the text) */
  mutable unsigned lastColumns=1;   /* main menu / Play Game columns as last drawn (menuColumns) */
@@ -93,7 +105,18 @@ public:
  bool controllerEnabled=true,controllerInvert=false,vsync=false;unsigned controllerSensitivity=3,controllerDeadzone=18,frameLimit=60;
  enum DisplayMode : unsigned {Windowed, Borderless, Fullscreen};
  unsigned displayMode=Windowed;
- bool startRandomised=false,startNightmare=false;   /* Nightmare: Xenomania with no HUD and faster enemies, picked on the new-game difficulty page */   /* the game type picked after the difficulty: Normal game or Randomised (enemies and pickups shuffled) */
+ bool startRandomised=false,startNightmare=false;unsigned randomShuffle=15;std::uint32_t randomSeedChoice=0;bool randomSeedEditing=false;std::wstring randomSeedText;   /* the Randomiser page: what a Randomised game shuffles (RandomEnemies..RandomWeapons bits) and its seed (0: a fresh one each game) */
+ static constexpr unsigned RandomEnemies=1,RandomItems=2,RandomOrder=4,RandomWeapons=8,RandomAliens=16,RandomHumans=32,RandomQueen=64,RandomElitesSome=128,RandomElitesMany=256,RandomSpeedFast=512,RandomSpeedSlow=1024,RandomAll=15;   /* RandomQueen: one Praetorian (a smaller, weaker Queen) in a level with room for her */   /* Aliens/Humans: with RandomEnemies, which kinds enemies become */
+    /* Nightmare: Xenomania with no HUD and faster enemies, picked on the new-game difficulty page */   /* the game type picked after the difficulty: Normal game or Randomised (enemies and pickups shuffled) */
+ int dragRow=-1;   /* the row a mouse drag began on */
+ // In a Deathmatch (online or split-screen) every Modern Enhancements setting but the field of view, and camera sway and
+ // bob, are the playtest's (the user, 2026-12-18) and can't be changed; the player's own come back when it ends and are
+ // what is saved meanwhile.
+ struct PvpSettings{unsigned drawDistance,crtFilter;bool hdTextures,dumpTextures,levelFades;unsigned crosshair;bool damageFlash,hudBackingHidden,itemTimers,mapAlways,minimap,alwaysRun,fullSpeedStrafe,originalWeaponSwitch,reloadKeepsRounds,saveAnywhere,shotAimCrosshair;unsigned bulletSpeed;bool bulletRangeMatchesDraw,sway,headBob;};
+ static constexpr PvpSettings PvpLockedSettings{3,0,false,false,true,2,false,false,false,false,true,false,true,true,true,false,false,0,true,true,true};
+ bool pvpLocked=false,pvpChanged=false;PvpSettings pvpOwn{};
+ PvpSettings pvpCurrent()const;void pvpApply(const PvpSettings&);
+ void lockPvp(bool on){if(on==pvpLocked)return;if(on){pvpOwn=pvpCurrent();pvpApply(PvpLockedSettings);}else pvpApply(pvpOwn);pvpLocked=on;pvpChanged=true;}bool draggingFov()const;
  bool difficultyLocked=false;bool open=false,hasGame=false,invert=false,sway=false,headBob=false;unsigned difficulty=1,sensitivity=30,sfx=100,music=100,resolution=0,renderQuality=0,renderer=0,fov=70,aspect=0;
  // Slot 8 (Restart) is kept so older settings files still line up, but it is no longer shown or used: the mission is
  // restarted from the pause menu only. Controls rows skip it (bindingAt).
@@ -113,10 +136,13 @@ public:
  // Free look (Options): the mouse and right stick look up and down. Off is the original PC game's way: hold Look and
  // Forward/Back tilt the view, which springs back level when Look is let go.
  // Mouse sensitivity in tenths: 1-100 (0.1-10.0), 30 = 3.0. Steps of 0.1 below 2.0 and 0.5 above, for high-DPI mice.
- static int sensitivityStep(unsigned tenths,int direction){return direction<0?(tenths<=20?-1:-5):(tenths<20?1:5);}
+ static int sensitivityStep(unsigned,int direction){return direction<0?-1:1;}   /* 0.1 at a time all the way (playtest 2026-12-17: it went 0.5 at a time above 2.0) */
  static std::wstring sensitivityText(unsigned tenths){return std::to_wstring(tenths/10)+L"."+std::to_wstring(tenths%10);}
  bool freeLook=true;bool recordReplays=true;   // Replays page: record each mission and Survival run
  bool reducedPain=false;
+ unsigned retroResolution=0;bool integerScaling=false,ps1Wobble=false,ps1Dither=false,scanlines=false;unsigned scanlineStrength=50;   /* Graphics (issue 74): the world at full size, a whole-number part of it (1/2..1/6) or the original 240 lines, whole-number scaling for 240, PS1 jitter and warp */
+ static constexpr unsigned RetroDivisors[5]={1,2,3,4,6},RetroOriginal=5;   /* retroResolution: 0-4 divide the picture by these, 5 the original 240 lines */
+ static unsigned retroDivisor(unsigned resolution){return resolution<RetroOriginal?RetroDivisors[resolution]:1;}
  unsigned crtFilter=0;   // Graphics: 0 off, 1 the game, 2 the Auto Mapper, 3 both (ExplorerCrt.h)
  unsigned drawDistance=0;   // Graphics: 0 original, 1 far, 2 farther, 3 farthest (the fade 1, 1.5, 2, 3 times as far)
  static double drawDistanceScale(unsigned level){constexpr double scales[]={1,1.5,2,3};return scales[std::min(level,3u)];}

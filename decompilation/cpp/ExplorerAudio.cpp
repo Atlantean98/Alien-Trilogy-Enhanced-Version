@@ -193,7 +193,8 @@ void ExplorerAudio::level(const std::filesystem::path& root,const std::string& c
         if(p.bank[slot])++p.ps1Permanent;
         if(slot>=5&&slot<=20&&p.bank[slot])++p.ps1Weapons;
     }
-    const auto bankPath=explorerPs1SfxBank(root,code);
+    auto bankPath=explorerPs1SfxBank(root,code);
+    if(bankPath.empty()&&code.size()==3&&code[0]=='9')bankPath=explorerPs1SfxBank(root,"111");   /* the DOS network maps (L900-L909) have no PS1 bank: Section 1's doors, lifts and switches */
     if(!bankPath.empty()){
         const auto& levelBank=p.loadPs1Bank(root,bankPath);
         if(levelBank.size()!=70)throw std::runtime_error("Invalid PS1 level sound bank");
@@ -206,12 +207,15 @@ void ExplorerAudio::level(const std::filesystem::path& root,const std::string& c
         // Any level: keep its own samples and fill only creature slots its bank leaves empty from the original banks
         // (a story level's bank can lack a species' cries - the Facehuggers went silent in Section 3). Survival
         // combines species from several chapters the same way.
-        for(const auto* donor : {"161", "321", "351"}){
+        const bool network=(code.size()==3&&code[0]=='9')||deathmatch;
+        for(const auto* donor : {"161", "321", "351", "311"}){
+            if(!network&&donor[1]=='1'&&donor[0]=='3')continue;   /* 3.1.1: only for the DOS network maps (the handler cry) */
             const auto path=explorerPs1SfxBank(root,donor);
             if(path.empty())continue;
             const auto& samples=p.loadPs1Bank(root,path);
             if(samples.size()!=70)throw std::runtime_error("Invalid PS1 Survival sound bank");
-            for(unsigned slot=45;slot<=81;++slot){
+            const unsigned last=network?110u:81u;   /* the DOS network maps: the handlers' cries too (slot 87, a Section 3 sound), for Deathmatch's fallen players */
+            for(unsigned slot=45;slot<=last;++slot){
                 if(!p.bank[slot]&&samples[slot-41]){
                     p.bank[slot]=samples[slot-41];
                     ++p.ps1Level;
