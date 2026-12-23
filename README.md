@@ -77,7 +77,7 @@ troubleshooting. No game files are included in the release or in this repository
 finished), but the Windows version runs well through Proton GE. The release's `README.md` has a *Playing on Linux*
 section with the steps.
 
-**Antivirus warning?** A few smaller antivirus engines (two on the launcher and three on the co-op helper, out of about 70
+**Antivirus warning?** A few smaller antivirus engines (one on the launcher and two on the co-op helper, out of about 70
 on VirusTotal for v0.9.9-beta; none on the game itself) flag the release with generic machine-learning or heuristic labels. It's a false positive. New programs that aren't code-signed often trip these,
 especially ones that unpack files, as the launcher does from your disc. The rest report it clean, every release is built
 from the source in this repository, and the detections have been reported to the vendors. Only download the game from
