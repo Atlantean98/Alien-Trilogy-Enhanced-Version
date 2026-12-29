@@ -13,7 +13,10 @@
 // The HUD's art is dumped too (hud-*.png: panels, digits, letters, tracker frames) and replaced the same way (issue 72).
 #define NOMINMAX
 #include <windows.h>
+#if defined(_WIN32)
 #include <wincodec.h>
+#endif
+#include <ctype.h>
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -105,6 +108,7 @@ private:
         std::error_code ec;std::filesystem::create_directories(dumpFolder,ec);if(!encode(dumpFolder/name,pixels,w,h))return;
         char hex[17];snprintf(hex,sizeof hex,"%016llx",(unsigned long long)k);std::ofstream(dumpFolder/"index.txt",std::ios::app)<<hex<<" 0 0 "<<w<<" "<<h<<" "<<name<<"\n";}
     static bool encode(const std::filesystem::path& file,const std::vector<unsigned>& pixels,unsigned w,unsigned h){
+#if defined(_WIN32)
         static bool com=SUCCEEDED(CoInitializeEx(nullptr,COINIT_MULTITHREADED))||true;(void)com;
         IWICImagingFactory* factory=nullptr;if(FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))return false;
         std::unique_ptr<IWICImagingFactory,void(*)(IWICImagingFactory*)> f(factory,[](IWICImagingFactory* p){p->Release();});
@@ -116,7 +120,12 @@ private:
         WICPixelFormatGUID format=GUID_WICPixelFormat32bppBGRA;
         if(FAILED(frame->Initialize(nullptr))||FAILED(frame->SetSize(w,h))||FAILED(frame->SetPixelFormat(&format))||format!=GUID_WICPixelFormat32bppBGRA)return false;
         std::vector<unsigned> rows(pixels);   /* WritePixels takes a non-const buffer */
-        return SUCCEEDED(frame->WritePixels(h,w*4,UINT(rows.size()*4),reinterpret_cast<BYTE*>(rows.data())))&&SUCCEEDED(frame->Commit())&&SUCCEEDED(encoder->Commit());}
+        return SUCCEEDED(frame->WritePixels(h,w*4,UINT(rows.size()*4),reinterpret_cast<BYTE*>(rows.data())))&&SUCCEEDED(frame->Commit())&&SUCCEEDED(encoder->Commit());
+#else
+        (void)file;(void)pixels;(void)w;(void)h;
+        return false;   // WIC is Windows-only: HD texture packs cannot be written on Linux.
+#endif
+    }
     std::map<uint64_t,std::vector<Entry>> entries;std::map<const std::vector<unsigned>*,uint64_t> keys;std::map<uint64_t,Image> cache;Image scratch;
 
     void readIndex(const std::filesystem::path& root){
@@ -135,6 +144,7 @@ private:
             auto found=files.find(name);if(found==files.end())continue;e.file=found->second;uint64_t k=0;try{k=std::stoull(hex,nullptr,16);}catch(...){continue;}entries[k].push_back(std::move(e));}}}
 
     static bool decode(const std::filesystem::path& file,Image& out){
+#if defined(_WIN32)
         static bool com=SUCCEEDED(CoInitializeEx(nullptr,COINIT_MULTITHREADED))||true;(void)com;
         IWICImagingFactory* factory=nullptr;if(FAILED(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory))))return false;
         std::unique_ptr<IWICImagingFactory,void(*)(IWICImagingFactory*)> f(factory,[](IWICImagingFactory* p){p->Release();});
@@ -144,7 +154,12 @@ private:
         IWICFormatConverter* convert=nullptr;if(FAILED(factory->CreateFormatConverter(&convert)))return false;std::unique_ptr<IWICFormatConverter,void(*)(IWICFormatConverter*)> c(convert,[](IWICFormatConverter* p){p->Release();});
         if(FAILED(convert->Initialize(frame,GUID_WICPixelFormat32bppBGRA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom)))return false;
         UINT w=0,h=0;if(FAILED(convert->GetSize(&w,&h))||!w||!h||w>8192||h>8192)return false;out.width=w;out.height=h;out.pixels.assign(size_t(w)*h,0);
-        return SUCCEEDED(convert->CopyPixels(nullptr,w*4,UINT(out.pixels.size()*4),reinterpret_cast<BYTE*>(out.pixels.data())));}
+        return SUCCEEDED(convert->CopyPixels(nullptr,w*4,UINT(out.pixels.size()*4),reinterpret_cast<BYTE*>(out.pixels.data())));
+#else
+        (void)file;(void)out;
+        return false;   // WIC is Windows-only: HD texture packs cannot be read on Linux.
+#endif
+    }
 
     // The texture (a page or a sprite frame) at the images' scale: the original texels enlarged, with each image laid
     // over the part it covers.

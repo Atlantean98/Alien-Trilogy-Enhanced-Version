@@ -153,6 +153,10 @@ if(LINUX)
         ExplorerMission.cpp ExplorerMenu.cpp ExplorerPresentation.cpp)
     set_target_properties(recovered_level_explorer PROPERTIES OUTPUT_NAME recovered_world_explorer)
     target_compile_options(recovered_level_explorer PRIVATE -O2)
+    # On Linux the host sources' #include <windows.h> resolves to the shim in
+    # linux_compat/, which pulls in Win32Compat.h (the portable Win32 layer).
+    # This directory is added only here, so the Windows build is untouched.
+    target_include_directories(recovered_level_explorer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/linux_compat")
 
     # The co-op transport helper (tools/build_coop_transport.ps1 + CoopSecureTransport.cs) is
     # Windows-only today; on Linux it is never built and the co-op code is a stub.

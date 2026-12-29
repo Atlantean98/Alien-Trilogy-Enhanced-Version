@@ -2,13 +2,16 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#if defined(_WIN32)
 #include <objbase.h>
 #include <sddl.h>
+#endif
 #include <filesystem>
 #include "ExplorerCoop.h"
 #include <algorithm>
 #include <array>
 namespace trilogy::coop {
+#if defined(_WIN32)
 namespace {constexpr unsigned Magic=0x504f4341;}
 struct Connection::Impl {HANDLE pipe=INVALID_HANDLE_VALUE,process=nullptr;DWORD helperPid=0;bool pipeConnected=false,authenticated=false,host=false,multi=false;unsigned port=Port;std::string status="Offline",invite,upnp;bool upnpOpen=false;std::vector<unsigned char> input,output;size_t sent=0;std::deque<Message> messages;ULONGLONG lastRead=0,lastPing=0,started=0;
  void shutdown(){if(pipe!=INVALID_HANDLE_VALUE){CloseHandle(pipe);}pipe=INVALID_HANDLE_VALUE;if(process){if(!upnpOpen){TerminateProcess(process,0);WaitForSingleObject(process,2000);}CloseHandle(process);}process=nullptr;upnpOpen=false;upnp.clear();   /* a helper holding a router port sees the link close, removes the port and exits by itself */
@@ -61,8 +64,33 @@ void Connection::poll(){
 }
 std::string Connection::diagnostic()const{unsigned header[3]{};if(p->input.size()>=12)std::memcpy(header,p->input.data(),12);return " out="+std::to_string(queuedBytes())+" in="+std::to_string(p->input.size())+" header="+std::to_string(header[0])+","+std::to_string(header[1])+","+std::to_string(header[2]);}
 bool Connection::connected()const{return p->authenticated;}bool Connection::active()const{return p->pipe!=INVALID_HANDLE_VALUE;}bool Connection::hosting()const{return p->host;}unsigned Connection::port()const{return p->port;}size_t Connection::queuedBytes()const{return p->output.size()-p->sent;}const std::string& Connection::status()const{return p->status;}const std::string& Connection::invitation()const{return p->invite;}std::deque<Message> Connection::receive(){std::deque<Message> result;result.swap(p->messages);return result;}
+#else
+// Linux: the co-op transport (named pipes + the Windows C# helper) is unavailable.
+// Connection reports "Offline" and host()/join() fail; the game keeps running
+// single-player. The delta codec below stays portable (replays use it).
+struct Connection::Impl {};
+Connection::Connection() {}
+Connection::~Connection() {}
+bool Connection::host(unsigned,unsigned,bool){return false;}
+const std::string& Connection::upnp()const{static const std::string empty;return empty;}
+bool Connection::join(const std::string&,unsigned,const std::string&){return false;}
+void Connection::poll(){}
+void Connection::close(){}
+bool Connection::send(unsigned,std::span<const unsigned char>,unsigned){return false;}
+bool Connection::multiHost()const{return false;}
+bool Connection::connected()const{return false;}
+bool Connection::hosting()const{return false;}
+bool Connection::active()const{return false;}
+unsigned Connection::port()const{return 0;}
+size_t Connection::queuedBytes()const{return 0;}
+std::string Connection::diagnostic()const{return "co-op transport unavailable on this platform";}
+const std::string& Connection::status()const{static const std::string offline="Offline";return offline;}
+const std::string& Connection::invitation()const{static const std::string empty;return empty;}
+std::deque<Message> Connection::receive(){return {};}
+#endif
 void delta(Writer& out,std::span<const unsigned char> memory,std::vector<unsigned char>& baseline){bool reset=baseline.size()!=memory.size();out.pod(unsigned(reset));if(reset)baseline.assign(memory.size(),0);size_t i=0;const size_t n=memory.size();while(i<n){if(memory[i]==baseline[i]){while(i+64<=n&&std::memcmp(memory.data()+i,baseline.data()+i,64)==0)i+=64;while(i<n&&memory[i]==baseline[i])++i;continue;}size_t begin=i,last=i++;   /* unchanged memory skipped 64 bytes at a time: an online Deathmatch host makes a snapshot per guest */while(i<memory.size()&&i-begin<65536){if(memory[i]!=baseline[i])last=i;if(i-last>16)break;++i;}size_t count=last-begin+1;out.pod(unsigned(begin));out.pod(unsigned(count));out.bytes(memory.subspan(begin,count));std::copy_n(memory.begin()+begin,count,baseline.begin()+begin);i=last+1;}out.pod(~0u);}
 void applyDelta(Reader& in,std::vector<unsigned char>& baseline,size_t expected){unsigned reset=in.pod<unsigned>();if(reset>1)throw std::runtime_error("Invalid co-op delta reset");if(reset)baseline.assign(expected,0);if(baseline.size()!=expected)throw std::runtime_error("Missing co-op state baseline");unsigned previous=0;for(;;){auto offset=in.pod<unsigned>();if(offset==~0u)break;auto count=in.pod<unsigned>();if(!count||offset<previous||offset>expected||count>expected-offset)throw std::runtime_error("Invalid co-op state delta");auto bytes=in.bytes(count);std::copy(bytes.begin(),bytes.end(),baseline.begin()+offset);previous=offset+count;}}
+#if defined(_WIN32)
 unsigned selfTest(){unsigned checks=0;std::vector<unsigned char> memory(4*1024*1024),sent,received;for(unsigned i=0;i<memory.size();i+=127)memory[i]=i%255+1;for(unsigned round=0;round<4;++round){memory[round*97]^=73;Writer out;delta(out,memory,sent);Reader in{out.data};applyDelta(in,received,memory.size());in.end();if(received!=memory)throw std::runtime_error("Co-op delta round trip failed");++checks;}Connection host,client;if(!host.host(Port+1))throw std::runtime_error("Co-op secure host setup failed");auto until=GetTickCount64()+10000;while(host.invitation().empty()&&host.active()&&GetTickCount64()<until){host.poll();Sleep(1);}if(host.invitation().size()!=88)throw std::runtime_error("Co-op invitation failed: "+host.status());Connection occupied;if(!occupied.host(Port+1))throw std::runtime_error("Occupied-port fixture failed");until=GetTickCount64()+10000;while(occupied.active()&&GetTickCount64()<until){host.poll();occupied.poll();Sleep(1);}if(occupied.active()||!occupied.invitation().empty()||occupied.status().find("already in use")==std::string::npos)throw std::runtime_error("Occupied port did not report actionable error: "+occupied.status());++checks;for(unsigned retry=0;retry<3;++retry){Connection restarted;if(!restarted.host(Port+2))throw std::runtime_error("Host retry setup failed");until=GetTickCount64()+10000;while(restarted.invitation().empty()&&restarted.active()&&GetTickCount64()<until){restarted.poll();Sleep(1);}if(restarted.invitation().size()!=88)throw std::runtime_error("Host retry did not release port: "+restarted.status());restarted.close();++checks;}for(unsigned attempt=0;attempt<2;++attempt){Connection rejected;auto wrong=host.invitation();unsigned index=attempt?0:60;wrong[index]=wrong[index]=='A'?'B':'A';if(!rejected.join("127.0.0.1",Port+1,wrong))throw std::runtime_error("Negative invitation fixture failed");until=GetTickCount64()+10000;while(rejected.active()&&GetTickCount64()<until){host.poll();rejected.poll();Sleep(1);}if(rejected.connected()||!host.active()||host.connected())throw std::runtime_error("Invalid invitation or certificate pin accepted");++checks;}
  if(!client.join("127.0.0.1",Port+1,host.invitation()))throw std::runtime_error("Co-op secure join setup failed");until=GetTickCount64()+15000;while((!host.connected()||!client.connected())&&GetTickCount64()<until&&host.active()&&client.active()){host.poll();client.poll();Sleep(1);}if(!host.connected()||!client.connected())throw std::runtime_error("Co-op encrypted loopback failed: "+host.status()+" / "+client.status());Writer payload;payload.text("encrypted co-op loopback");payload.bytes(memory);if(!host.send(Snapshot,payload.data))throw std::runtime_error("Co-op loopback queue failed");bool delivered=false;until=GetTickCount64()+10000;while(!delivered&&GetTickCount64()<until){host.poll();client.poll();for(auto& message:client.receive())if(message.type==Snapshot){if(message.bytes!=payload.data)throw std::runtime_error("Co-op encrypted stream changed payload");delivered=true;}Sleep(1);}if(!delivered)throw std::runtime_error("Co-op encrypted state not delivered: "+host.status()+" / "+client.status());++checks;
  unsigned sentPackets=0,readPackets=0;until=GetTickCount64()+15000;
@@ -96,4 +124,9 @@ unsigned selfTest(){unsigned checks=0;std::vector<unsigned char> memory(4*1024*1
   if(left!=slotOf[0])throw std::runtime_error("The host was not told a guest left");checks+=4;
  }
  return checks+1;}
+#else
+// Linux: only the delta codec round trip is testable here (there is no network
+// transport), so the network fixtures above are not run.
+unsigned selfTest(){unsigned checks=0;std::vector<unsigned char> memory(4*1024*1024),sent,received;for(unsigned i=0;i<memory.size();i+=127)memory[i]=i%255+1;for(unsigned round=0;round<4;++round){memory[round*97]^=73;Writer out;delta(out,memory,sent);Reader in{out.data};applyDelta(in,received,memory.size());in.end();if(received!=memory)throw std::runtime_error("Co-op delta round trip failed");++checks;}return checks;}
+#endif
 }

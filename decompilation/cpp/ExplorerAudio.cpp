@@ -1,9 +1,11 @@
 #include "ExplorerDiagnostics.h"
 #define NOMINMAX
 #include <windows.h>
+#if defined(_WIN32)
 #include <mmdeviceapi.h>
 #include <audioclient.h>
 #include <avrt.h>
+#endif
 #include <future>
 #include "ExplorerAudio.h"
 #include "ExplorerAssets.h"
@@ -141,6 +143,7 @@ ExplorerAudio::~ExplorerAudio(){auto& p=*impl;p.stop=true;if(p.event)SetEvent(p.
 }
 bool ExplorerAudio::start(){
     auto& p=*impl;if(p.deviceReady)return true;if(p.worker.joinable())return false;
+#if defined(_WIN32)
     p.event=CreateEventW(nullptr,FALSE,FALSE,nullptr);if(!p.event)return false;
     std::promise<bool> initialized;auto result=initialized.get_future();
     p.worker=std::thread([&p,started=std::move(initialized)]()mutable{
@@ -167,6 +170,12 @@ bool ExplorerAudio::start(){
         if(render)render->Release();if(client)client->Release();if(endpoint)endpoint->Release();if(enumerator)enumerator->Release();if(SUCCEEDED(apartment))CoUninitialize();
     });
     return result.get();
+#else
+    // Linux: there is no WASAPI endpoint here. Audio stays switched off (every
+    // playback call checks deviceReady, which never becomes true) and the game
+    // simply runs without sound.
+    return false;
+#endif
 }
 void ExplorerAudio::pause(bool value){std::lock_guard lock(impl->mutex);impl->paused=value;}
 void ExplorerAudio::music(bool value){auto& p=*impl;std::lock_guard lock(p.mutex);p.musicEnabled=value;std::erase_if(p.voices,[](const Voice& v){return v.loop&&!v.weapon&&!v.ambient;});if(value&&p.track)p.voices.push_back({p.track,0,MusicGain,true});}

@@ -11,9 +11,22 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#if defined(_WIN32)
 #include <windows.h>
 #include <dbghelp.h>
 #include <intrin.h>
+#else
+#include <windows.h>   // Win32 compat shim (explorerUtf8Of and the file primitives)
+#include <atomic>
+#include <chrono>
+#include <ctime>
+#include <cctype>
+#include <fstream>
+#include <mutex>
+#include <system_error>
+#include <thread>
+#include <execinfo.h>
+#endif
 #include <algorithm>
 #include <cerrno>
 #include <csignal>
@@ -27,6 +40,7 @@
 #include "ExplorerVersion.h"
 
 namespace ExplorerDiagnostics {
+#if defined(_WIN32)
 inline std::filesystem::path root, folder;
 inline HANDLE logFile = INVALID_HANDLE_VALUE;
 inline CRITICAL_SECTION lock;
@@ -337,4 +351,195 @@ inline void finish(int code) {
     event(code ? "Closed with an error (exit code " + std::to_string(code) + ")" : "Closed normally");
     copyLogs();
 }
+#else
+// ---------------------------------------------------------------------------
+// Linux: a self-contained session logger. Same public surface as the Windows
+// build (start / beat / watch / finish / error / note / event / active /
+// context / utf8), but built on <mutex>, <fstream>, POSIX signals and
+// backtrace(). There is no minidump, no SEH and no hang-thread stack walk;
+// a crash writes crash.txt with a backtrace and "Minidump: unavailable".
+// ---------------------------------------------------------------------------
+    inline std::filesystem::path root, folder;
+    inline std::ofstream sessionLog;
+    inline std::mutex lock;
+    inline bool active = false, hadError = false;
+    inline char context[1024] = "Starting up";
+    inline char recent[24][512]{};          // the last events, repeated in crash.txt
+    inline unsigned recentNext = 0;
+    inline std::atomic<bool> crashing{false};
+    inline std::string profileSlash, profileForward, userName;
+
+    inline std::string utf8(const std::wstring& text) { return explorerUtf8Of(text); }
+    inline void replaceAll(std::string& text, const std::string& what, const char* with) {
+        if (what.size() < 3) return;
+        for (size_t at = 0;;) {   // case-insensitive (paths)
+            auto it = std::search(text.begin() + at, text.end(), what.begin(), what.end(),
+                                  [](char a, char b) { return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b)); });
+            if (it == text.end()) return;
+            at = size_t(it - text.begin());
+            text.replace(at, what.size(), with);
+            at += std::strlen(with);
+        }
+    }
+    inline std::string scrub(std::string text) {   // keep the player's identity out of logs they may post
+        replaceAll(text, profileSlash, "%USERPROFILE%");
+        replaceAll(text, profileForward, "%USERPROFILE%");
+        if (userName.size() >= 3) replaceAll(text, userName, "<user>");
+        return text;
+    }
+    inline void write(const std::string& text) {
+        if (!sessionLog.is_open()) return;
+        auto clean = scrub(text);
+        sessionLog << clean;
+        sessionLog.flush();
+    }
+    inline std::string stamp() {
+        using namespace std::chrono;
+        auto now = system_clock::now();
+        auto t = system_clock::to_time_t(now);
+        int ms = int(duration_cast<milliseconds>(now.time_since_epoch()).count() % 1000);
+        const std::tm* parts = std::localtime(&t);
+        char text[32];
+        std::snprintf(text, sizeof text, "%02d:%02d:%02d.%03d", parts->tm_hour, parts->tm_min, parts->tm_sec, ms);
+        return text;
+    }
+    inline void event(const std::string& text) {
+        if (!active) return;
+        std::lock_guard<std::mutex> guard(lock);
+        auto line = stamp() + "  " + text;
+        std::snprintf(recent[recentNext++ % 24], 512, "%s", line.c_str());
+        write(line + "\r\n");
+    }
+    inline void error(const std::string& text) {
+        if (!active) return;
+        if (!hadError) { hadError = true; std::ofstream f(folder / "had-errors"); if (f) f << ""; }
+        event("ERROR: " + text);
+    }
+    inline void note(const std::string& state, const std::string& where) {
+        if (!active) return;
+        static std::string lastWhere;
+        static std::chrono::steady_clock::time_point lastSnapshot{};
+        std::snprintf(context, sizeof context, "%s", (where + " | " + state).c_str());
+        auto now = std::chrono::steady_clock::now();
+        if (where != lastWhere) { event("Now: " + where); lastWhere = where; lastSnapshot = now; }
+        else if (now - lastSnapshot >= std::chrono::milliseconds(30000)) { event("State: " + where + " | " + state); lastSnapshot = now; }
+    }
+    inline std::string systemSummary() {
+        std::string out;
+        char line[512];
+        if (std::FILE* f = std::fopen("/proc/sys/kernel/osrelease", "r")) {
+            char buf[128]{};
+            if (std::fgets(buf, sizeof buf, f)) { out += "Linux: "; out += buf; }
+            std::fclose(f);
+        }
+        int cores = int(std::thread::hardware_concurrency());
+        std::snprintf(line, sizeof line, "CPU: %d logical cores\r\n", cores); out += line;
+        unsigned long long totalKb = 0;
+        if (std::FILE* f = std::fopen("/proc/meminfo", "r")) {
+            char l[256];
+            while (std::fgets(l, sizeof l, f)) { if (std::sscanf(l, "MemTotal: %llu kB", &totalKb) == 1) break; }
+            std::fclose(f);
+        }
+        std::snprintf(line, sizeof line, "RAM: %.1f GB\r\n", totalKb * 1024.0 / 1073741824.0); out += line;
+        std::snprintf(line, sizeof line, "Display: managed by the window layer\r\n"); out += line;
+        return out;
+    }
+    inline std::string stack() {
+        void* frames[48];
+        int n = backtrace(frames, 48);
+        std::string out;
+        char line[256];
+        for (int i = 0; i < n; ++i) { std::snprintf(line, sizeof line, "  #%02d  %p\r\n", i, frames[i]); out += line; }
+        return n > 0 ? out : "  (no frames)\r\n";
+    }
+    inline void copyLogs() {
+        std::error_code e;
+        for (const auto name : {std::string("gpu-backend.log"), std::string("movie-playback.log"), std::string("runtime-errors.log")}) {
+            auto from = root / "decompilation/reports" / name;
+            if (std::filesystem::exists(from, e)) std::filesystem::copy_file(from, folder / name, std::filesystem::copy_options::overwrite_existing, e);
+        }
+    }
+    inline void report(const std::string& why) {
+        if (!active || crashing.exchange(true)) return;
+        std::ofstream file(folder / "crash.txt");
+        std::string text = "Alien Trilogy: Enhanced Version crash report\r\n======================================\r\n";
+        text += "Version: " + std::string(TRILOGY_VERSION_TEXT) + "\r\nTime: " + stamp() + "\r\nWhat happened: " + why + "\r\n";
+        text += "Game state: " + std::string(ExplorerDiagnostics::context) + "\r\n\r\nCall stack:\r\n" + stack();
+        text += "\r\nSystem:\r\n" + systemSummary() + "\r\nLast events:\r\n";
+        for (unsigned i = 0; i < 24; ++i) { const auto& l = recent[(recentNext + i) % 24]; if (l[0]) text += std::string("  ") + l + "\r\n"; }
+        text += "\r\nMinidump: unavailable\r\n";
+        file << scrub(text);
+        file.close();
+        write(stamp() + "  CRASH: " + why + " - see crash.txt\r\n");
+        copyLogs();
+    }
+    inline void terminated() {
+        std::string why = "an error nothing in the game handled";
+        if (auto current = std::current_exception()) {
+            try { std::rethrow_exception(current); }
+            catch (const std::exception& e) { why += ": "; why += e.what(); }
+            catch (...) {}
+        }
+        report(why);
+        std::_Exit(3);
+    }
+    inline void signalHandler(int) { report("the game crashed"); std::_Exit(3); }
+    inline void prune() {   // keep every session with a crash or an error; clean ones: the newest 30
+        std::error_code e;
+        std::vector<std::pair<std::filesystem::file_time_type, std::filesystem::path>> clean;
+        for (const auto& entry : std::filesystem::directory_iterator(root / "logs", e))
+            if (entry.is_directory(e) && entry.path() != folder && !std::filesystem::exists(entry.path() / "crash.txt", e) &&
+                !std::filesystem::exists(entry.path() / "had-errors", e))
+                clean.emplace_back(std::filesystem::last_write_time(entry.path(), e), entry.path());
+        std::sort(clean.begin(), clean.end());
+        for (size_t i = 0; i + 30 < clean.size(); ++i) std::filesystem::remove_all(clean[i].second, e);
+    }
+    inline void start(const std::filesystem::path& gameRoot, const std::wstring& commandLine) {
+        root = gameRoot;
+        if (const char* home = std::getenv("HOME")) profileSlash = home;
+        profileForward = profileSlash; std::replace(profileForward.begin(), profileForward.end(), '\\', '/');
+        if (const char* user = std::getenv("USER")) userName = user;
+        auto now = std::chrono::system_clock::now();
+        auto t = std::chrono::system_clock::to_time_t(now);
+        const std::tm* parts = std::localtime(&t);
+        char session[64];
+        std::snprintf(session, sizeof session, "%04d-%02d-%02d_%02d-%02d-%02d",
+                      parts->tm_year + 1900, parts->tm_mon + 1, parts->tm_mday, parts->tm_hour, parts->tm_min, parts->tm_sec);
+        std::filesystem::create_directories(root / "logs");
+        folder = root / "logs" / session;
+        unsigned n = 0;
+        for (;;) {   // two runs in the same second get their own folders
+            std::error_code e;
+            if (std::filesystem::create_directory(folder, e)) break;
+            if (e != std::errc::file_exists || n >= 99) break;
+            ++n;
+            folder = root / "logs" / (std::string(session) + "_" + std::to_string(n));
+        }
+        sessionLog.open(folder / "session.log", std::ios::binary | std::ios::app);
+        if (!sessionLog.is_open()) return;
+        active = true;
+        std::set_terminate(terminated);
+        std::signal(SIGABRT, signalHandler);
+        std::signal(SIGSEGV, signalHandler);
+        std::signal(SIGILL, signalHandler);
+        std::signal(SIGBUS, signalHandler);
+        std::signal(SIGFPE, signalHandler);
+        write(std::string("Alien Trilogy: Enhanced Version v") + TRILOGY_VERSION_TEXT + " - session log\r\n" +
+              "Started: " + std::string(session) + "\r\n" +
+              "Command line: " + utf8(commandLine) + "\r\n" + systemSummary() + "\r\n");
+        prune();
+    }
+    inline std::atomic<long long> heartbeat{0};
+    inline void beat() {
+        heartbeat.store(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());
+    }
+    inline void watch() { }   // hang detection is not ported to Linux; the game runs on regardless
+    inline void finish(int code) {
+        if (!active) return;
+        event(code ? "Closed with an error (exit code " + std::to_string(code) + ")" : "Closed normally");
+        copyLogs();
+        sessionLog.close();
+        active = false;
+    }
+#endif
 }  // namespace ExplorerDiagnostics
