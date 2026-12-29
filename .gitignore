@@ -51,6 +51,7 @@
 !/decompilation/reports/
 /decompilation/cpp/build/
 /decompilation/cpp/build-release/
+/decompilation/cpp/build-linux/
 /decompilation/cpp/package/
 /decompilation/reports/*
 !/decompilation/reports/.gitkeep
