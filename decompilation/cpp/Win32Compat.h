@@ -2086,6 +2086,29 @@ inline HWND CreateWindowW(LPCWSTR className, LPCWSTR title, DWORD style, int x, 
     explorerTargetWindow() = win;
     return win;
 }
+// The native window handle bgfx's Vulkan backend needs on Linux. The SDL3 window is
+// a wrapper: bgfx wants the real surface plus its display. A Wayland window exposes a
+// wl_surface/wl_display pair, an X11 window an X11 Window/Display. When neither is
+// present (valid=false) the caller keeps the bare handle and falls back to software.
+struct ExplorerNativeHandle {
+    bool valid = false;
+    bool wayland = false;   // true: nwh/ndt are a wl_surface*/wl_display*
+    void* nwh = nullptr;    // native surface (wl_surface*, or an X11 Window)
+    void* ndt = nullptr;    // native display (wl_display*, or a Display*)
+};
+inline ExplorerNativeHandle explorerNativeHandle(HWND hwnd) {
+    ExplorerNativeHandle h;
+    if (!hwnd) return h;
+    SDL_PropertiesID props = SDL_GetWindowProperties(hwnd);
+    if (!props) return h;
+    void* surface = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, nullptr);
+    void* display = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, nullptr);
+    if (surface && display) { h.valid = true; h.wayland = true; h.nwh = surface; h.ndt = display; return h; }
+    void* x11display = SDL_GetPointerProperty(props, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, nullptr);
+    Sint64 x11window = SDL_GetNumberProperty(props, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
+    if (x11display && x11window != 0) { h.valid = true; h.wayland = false; h.nwh = (void*)uintptr_t(x11window); h.ndt = x11display; return h; }
+    return h;
+}
 inline BOOL DestroyWindow(HWND hwnd) {
     auto& windows = explorerWindows();
     auto it = windows.find(hwnd);

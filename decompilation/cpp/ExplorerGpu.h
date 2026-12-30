@@ -5,6 +5,13 @@
 #include <memory>
 #include <vector>
 #include <array>
+#ifdef _WIN32
+// Windows: bgfx's D3D11/D3D12/Vulkan backends render into the HWND directly, so there
+// is no separate native surface to resolve (and no SDL to ask). explorerNativeHandle()
+// reports "not available" and initialize() keeps passing the HWND, exactly as before.
+struct ExplorerNativeHandle { bool valid=false; bool wayland=false; void* nwh=nullptr; void* ndt=nullptr; };
+inline ExplorerNativeHandle explorerNativeHandle(HWND) { return {}; }
+#endif
 struct ExplorerGpuVertex {float x,y,z,u,v,r,g,b,a;};
 // One GPU scene implementation shared by D3D11, D3D12 and Vulkan.
 class ExplorerGpu {
