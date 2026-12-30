@@ -1794,7 +1794,7 @@ struct Scene {
         std::memcpy(cells.data(),m.bytes.data()+m.d(0xa0c40),cells.size()*sizeof(LevelCell));
     }
     void draw(HDC dc,int width,int height,ExplorerGpu* gpu=nullptr){menu.lockPvp(coopVersus);
-        explorerFogScale=ExplorerMenu::drawDistanceScale(menu.drawDistance);if(gpu){gpu->setFogScale(float(explorerFogScale));gpu->setCrt(crtGameActive());gpu->setScanlines(scanlineStrength());}
+        explorerFogScale=ExplorerMenu::drawDistanceScale(menu.drawDistance);if(gpu){gpu->setFogScale(float(explorerFogScale));gpu->setCrt(crtGameActive());gpu->setScanlines(scanlineStrength());gpu->setBloom(float(menu.bloomStrength)/100.f);}
         {const std::array<int,5> wanted{menu.contrast,menu.gamma,menu.highlights,menu.midtones,menu.shadows};if(wanted!=gradeSettings){gradeSettings=wanted;gradeCurve=explorerGradeCurve(wanted[0],wanted[1],wanted[2],wanted[3],wanted[4]);gradeOn=!explorerGradeIdentity(wanted[0],wanted[1],wanted[2],wanted[3],wanted[4]);}
          if(gpu)gpu->setGrade(gradeCurve.data(),gradeOn);}
         if(hasMovies()){movie.draw(dc,width,height);   /* the intro and other movies: how to skip them, along the bottom (playtest 2026-12-18) */
@@ -4138,6 +4138,27 @@ void gpuSelfTest(unsigned backend){
  auto rectangle=[&](float x,float y,float w,float h,float z){ExplorerGpuVertex a{x,y,z,0,0,1,1,1,1},b{x+w,y,z,1,0,1,1,1,1},c{x+w,y+h,z,1,1,1,1,1,1},d{x,y+h,z,0,1,1,1,1,1};gpu->triangle(&dofPattern,{a,b,c},false);gpu->triangle(&dofPattern,{a,c,d},false);};
  unsigned dofModes=0;for(auto samples:gpu->supportedAntialiasing()){gpu->setAntialiasing(samples);std::vector<unsigned> reference;for(unsigned strength:{0u,50u,100u}){gpu->setDepthOfField(strength/100.f);auto file=scene.root/("decompilation/reports/gpu-"+tag+"-dof-"+std::to_string(samples)+"-"+std::to_string(strength)+".bmp");for(unsigned frame=0;frame<4;++frame){auto dc=gpu->begin(1280,800);rectangle(0,0,1280,800,4000);rectangle(540,300,200,200,1000);rectangle(100,300,200,200,300);RECT marker{20,20,40,40};auto brush=CreateSolidBrush(RGB(255,0,255));FillRect(dc,&marker,brush);DeleteObject(brush);if(frame==2)gpu->screenshot(file);gpu->finish(false);}bmp=read(file);if(pixel(30,30)!=0xff00ff)throw std::runtime_error("Depth of field blurred HUD");std::vector<unsigned> subject;for(unsigned y=330;y<470;++y)for(unsigned x=570;x<710;++x)subject.push_back(pixel(x,y));if(!strength)reference=subject;else{for(unsigned i=0;i<subject.size();++i)if(std::abs(int(subject[i]&255)-int(reference[i]&255))>2)throw std::runtime_error("Autofocus subject was blurred");unsigned softened=0;for(unsigned y=150;y<650;++y)for(unsigned x=850;x<1150;++x){unsigned value=pixel(x,y)&255;softened+=value>20&&value<235;}if(softened<30000)throw std::runtime_error("Depth of field did not blur background");}}++dofModes;}
  gpu->setDepthOfField(0);gpu->setAntialiasing(0);gpu->invalidate();
+  // Bloom: a soft glow around the world's brightest pixels, never the HUD.
+  {
+   std::vector<unsigned> bloomWhite(256*256,0xffffffff);
+   auto rectangle=[&](const std::vector<unsigned>* texture,float red,float green,float blue,float x,float y,float w,float h,float z){ExplorerGpuVertex a{x,y,z,0,0,red,green,blue,1},b{x+w,y,z,1,0,red,green,blue,1},c{x+w,y+h,z,1,1,red,green,blue,1},d{x,y+h,z,0,1,red,green,blue,1};gpu->triangle(texture,{a,b,c},false);gpu->triangle(texture,{a,c,d},false);};
+   auto capture=[&](float strength,float dof,const std::string& name){gpu->setBloom(strength);gpu->setDepthOfField(dof);auto file=scene.root/("decompilation/reports/gpu-"+tag+"-bloom-"+name+".bmp");for(unsigned frame=0;frame<4;++frame){auto dc=gpu->begin(1280,800);rectangle(nullptr,0.25f,0.25f,0.25f,0,0,1280,800,4000);rectangle(&bloomWhite,1,1,1,540,300,200,200,1000);RECT marker{20,20,40,40};auto brush=CreateSolidBrush(RGB(255,0,255));FillRect(dc,&marker,brush);DeleteObject(brush);if(frame==2)gpu->screenshot(file);gpu->finish(false);}return read(file);};
+   auto reference=capture(0.f,0.f,"0"),glow=capture(1.f,0.f,"1"),combined=capture(1.f,0.5f,"dof");
+   auto rgb=[&](const std::vector<unsigned char>& image,unsigned x,unsigned y){const size_t o=54+(y*1280+x)*4;if(o+3>=image.size())throw std::runtime_error("Bloom screenshot missing or truncated");return unsigned(image[o])|(unsigned(image[o+1])<<8)|(unsigned(image[o+2])<<16);};
+   auto luma=[&](const std::vector<unsigned char>& image,unsigned x,unsigned y){unsigned v=rgb(image,x,y);return (v>>16&255)*0.2126f+(v>>8&255)*0.7152f+(v&255)*0.0722f;};
+   if(rgb(reference,30,30)!=0xff00ff||rgb(glow,30,30)!=0xff00ff)throw std::runtime_error("Bloom changed the HUD");
+   unsigned dimmed=0;for(unsigned y=340;y<460;y+=4)for(unsigned x=580;x<700;x+=4)dimmed+=luma(reference,x,y)<240||luma(glow,x,y)<240;
+   if(dimmed)throw std::runtime_error("Bloom dimmed the bright rectangle");
+   unsigned ring=0;for(unsigned y=284;y<516;y+=2)for(unsigned x=524;x<756;x+=2){const bool inside=x>=540&&x<=740&&y>=300&&y<=500;const unsigned dx=x<540?540-x:x>740?x-740:0,dy=y<300?300-y:y>500?y-500:0,d=std::max(dx,dy);if(inside||d<3||d>16)continue;if(luma(glow,x,y)-luma(reference,x,y)>3&&luma(glow,x,y)>4)++ring;}
+   if(ring<100)throw std::runtime_error("Bloom did not glow around the bright rectangle");
+   unsigned farDiff=0;for(unsigned y=100;y<700;y+=4)for(unsigned x:std::array<unsigned,2>{200u,1000u})farDiff+=rgb(reference,x,y)!=rgb(glow,x,y);
+   if(farDiff)throw std::runtime_error("Bloom bled into the distant background");
+   /* Depth of field and bloom together: the Dof composite lands first, the glow adds on top of it. */
+   if(rgb(combined,30,30)!=0xff00ff)throw std::runtime_error("Bloom with depth of field changed the HUD");
+   if(luma(combined,640,400)<200)throw std::runtime_error("Bloom with depth of field lost the bright rectangle");
+   if(rgb(combined,200,400)==0)throw std::runtime_error("Bloom with depth of field lost the world");
+   gpu->setDepthOfField(0);gpu->setBloom(0);gpu->setAntialiasing(0);gpu->invalidate();
+  }
  std::sort(times.begin(),times.end());double average=0;for(auto t:times)average+=t;average/=times.size();std::ofstream report(scene.root/("decompilation/reports/gpu_"+tag+"_checks.json"));report<<"{\"status\":\"passed\",\"renderer\":\""<<gpu->name()<<"\",\"average_ms\":"<<average<<",\"begin_ms\":"<<beginMs/times.size()<<",\"draw_ms\":"<<drawMs/times.size()<<",\"finish_ms\":"<<finishMs/times.size()<<",\"p95_ms\":"<<times[times.size()*95/100]<<",\"uncapped_fps\":"<<1000/average<<",\"draw_calls\":"<<calls<<",\"stages_ms\":["<<scene.renderStages[0]<<","<<scene.renderStages[1]<<","<<scene.renderStages[2]<<","<<scene.renderStages[3]<<","<<scene.renderStages[4]<<"],\"triangles\":"<<triangles<<",\"resolution_4k\":true,\"msaa_modes_checked\":"<<aaModes<<",\"dof_msaa_modes_checked\":"<<dofModes<<",\"depth_alpha_resize_fade_checks\":4,\"scope\":\"Hidden-window GPU rendering, 120 measured frames after 30 warmup; no simulation, no vsync\"}";gpu.reset();DestroyWindow(window);
 }
 void environmentSelfTest(){

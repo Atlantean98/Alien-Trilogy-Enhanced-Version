@@ -141,6 +141,7 @@ public:
  bool freeLook=true;bool recordReplays=true;   // Replays page: record each mission and Survival run
  bool reducedPain=false;
  unsigned retroResolution=0;bool integerScaling=false,ps1Wobble=false,ps1Dither=false,scanlines=false;unsigned scanlineStrength=50;   /* Graphics (issue 74): the world at full size, a whole-number part of it (1/2..1/6) or the original 240 lines, whole-number scaling for 240, PS1 jitter and warp */
+ unsigned bloomStrength=0;   /* Graphics: bloom glow over the world, 0 = off, 10-100% */
  static constexpr unsigned RetroDivisors[5]={1,2,3,4,6},RetroOriginal=5;   /* retroResolution: 0-4 divide the picture by these, 5 the original 240 lines */
  static unsigned retroDivisor(unsigned resolution){return resolution<RetroOriginal?RetroDivisors[resolution]:1;}
  unsigned crtFilter=0;   // Graphics: 0 off, 1 the game, 2 the Auto Mapper, 3 both (ExplorerCrt.h)

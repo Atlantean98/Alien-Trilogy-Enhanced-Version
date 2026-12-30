@@ -18,6 +18,14 @@ numbers; this file tracks the port's work.
   builds and its checks pass under AddressSanitizer and UBSan on every push
   (`tools/check_core_sanitizers.sh`), and the full Linux build runs `ctest` plus the
   `--simulate-error` smoke test.
+- Bloom (Options > Graphics > Bloom, off by default, 0-100% in steps of 10): a soft glow around
+  the brightest parts of the world. A bright pass with a soft luminance knee, a separable 5-tap
+  blur at half the world's resolution (ping-pong textures) and an additive combine, all in the
+  GPU renderer and over the world only: the HUD, damage flash and CRT/brightness passes run
+  after it and are never touched. Works alongside depth of field (the DoF composite lands first,
+  the glow adds on top). With Bloom at 0% no pass is issued and the frame path is unchanged.
+  Self-test: the bloom block in `--gpu-self-test` (glow around a bright rectangle, HUD and
+  distant background untouched, DoF + bloom combined).
 
 ### Fixed
 
