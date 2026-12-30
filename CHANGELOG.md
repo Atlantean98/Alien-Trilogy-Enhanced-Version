@@ -21,6 +21,11 @@ numbers; this file tracks the port's work.
 
 ### Fixed
 
+- GPU self-test bullet-trail check failed on Vulkan: the fixture left camera head-bob and
+  sway on, so the tracer moved between setup and the captured frames, and the expected
+  sample point ignored `Scene::StillEyeBob` (the camera eye sits `StillEyeBob` below the
+  player). The fixture pins `headBob`/`sway` off and the check adds `Scene::StillEyeBob`
+  to the muzzle height offset. Game rendering is unchanged.
 - Menus, pause screens and text were black on the Vulkan renderer: the compat shim's
   `SelectObject(dc, null)` (how the game restores a previous brush/pen/font, which the shim
   reports as null) also dropped the DC's selected bitmap, so every GDI draw after it went
