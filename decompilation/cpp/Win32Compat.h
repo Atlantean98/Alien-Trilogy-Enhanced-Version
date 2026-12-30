@@ -2223,6 +2223,15 @@ inline BOOL ClientToScreen(HWND hwnd, POINT* point) {
     return TRUE;
 }
 inline BOOL SetWindowPos(HWND hwnd, HWND, int x, int y, int cx, int cy, UINT flags) {
+    // The game's fullscreen and borderless fullscreen are a WS_POPUP window covering the
+    // monitor. On Wayland the compositor owns a window's size and position, so a borderless
+    // window is asked for as real fullscreen through SDL instead.
+    auto it = explorerWindows().find(hwnd);
+    if (it != explorerWindows().end() && (it->second.style & WS_POPUP) != 0) {
+        SDL_SetWindowFullscreen(hwnd, true);
+        return TRUE;
+    }
+    SDL_SetWindowFullscreen(hwnd, false);
     if (!(flags & SWP_NOMOVE)) SDL_SetWindowPosition(hwnd, x, y);
     if (!(flags & SWP_NOSIZE)) SDL_SetWindowSize(hwnd, cx > 0 ? cx : 1, cy > 0 ? cy : 1);
     return TRUE;
