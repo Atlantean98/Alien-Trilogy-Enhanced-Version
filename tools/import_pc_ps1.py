@@ -82,7 +82,9 @@ def install(image, root):
     if target.is_symlink() or target.is_junction():
         raise ValueError("GameData/PS1 must be a real directory")
     expected = json.loads((DISC_TOOLS / "supported_files.json").read_text())
-    disc = Disc(image, DISC_TOOLS / "third_party/libchdr-build/libchdr.dll")
+    # Linux builds libchdr as a shared object beside the Windows DLL (same folder, same API).
+    library = DISC_TOOLS / "third_party/libchdr-build" / ("libchdr.dll" if sys.platform == "win32" else "libchdr.so")
+    disc = Disc(image, library)
     try:
         executable = disc.file("SLUS_000.07")
         if hashlib.sha256(executable).hexdigest() != EXECUTABLE_SHA256:
