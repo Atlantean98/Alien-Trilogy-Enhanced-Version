@@ -21,6 +21,13 @@ numbers; this file tracks the port's work.
 
 ### Fixed
 
+- HUD fonts and status art drawn with `AlphaBlend` (`AC_SRC_ALPHA`) were darkened twice on
+  Linux: the shim used straight-alpha blending (`src*sa + dst*(1-sa)`) on sources that are
+  already premultiplied (`ExplorerFont::render`, HUD overlay) and forced destination alpha
+  to opaque. `AlphaBlend` in `Win32Compat.h` now follows Win32 `msimg32` rules
+  (premultiplied source-over for colour and alpha, `SourceConstantAlpha` scaling, and
+  four-channel blending without `AC_SRC_ALPHA`). This fixes the GPU self-test's performance
+  text check, which failed with `GPU performance text missing` on Vulkan.
 - GPU self-test bullet-trail check failed on Vulkan: the fixture left camera head-bob and
   sway on, so the tracer moved between setup and the captured frames, and the expected
   sample point ignored `Scene::StillEyeBob` (the camera eye sits `StillEyeBob` below the

@@ -1839,13 +1839,22 @@ inline BOOL GetTextExtentPoint32W(HDC hdc, LPCWSTR text, int count, SIZE* size) 
 }
 
 // ----- AlphaBlend: per-pixel source alpha over the destination -----
+// ----- AlphaBlend: Win32 source-over blending -----
+// With AC_SRC_ALPHA the source pixels are premultiplied, as msimg32!AlphaBlend requires:
+// dst = src + dst*(1 - sa), and the destination alpha channel is composited too
+// (sa + da*(1 - sa)). SourceConstantAlpha scales both premultiplied colours and source alpha.
+// Without AC_SRC_ALPHA, SourceConstantAlpha blends all four channels (including alpha).
 inline BOOL AlphaBlend(HDC hdcDest, int xDest, int yDest, int wDest, int hDest, HDC hdcSource, int xSource, int ySource, int wSource, int hSource, BLENDFUNCTION blend) {
     auto* d = static_cast<ExplorerGdiDC*>(hdcDest);
     auto* s = static_cast<ExplorerGdiDC*>(hdcSource);
     if (!d || !s || !d->pixels || !s->pixels || wDest <= 0 || hDest <= 0 || wSource <= 0 || hSource <= 0) return FALSE;
+    if (blend.BlendOp != AC_SRC_OVER || blend.BlendFlags != 0) return FALSE;
     int x0, y0, x1, y1;
     if (!explorerGdiClip(d, x0 = xDest, y0 = yDest, x1 = xDest + wDest, y1 = yDest + hDest)) return TRUE;
-    auto channel = [](unsigned a, unsigned b, unsigned sa, unsigned inv) { return (a * sa + b * inv) / 255; };
+    const unsigned constant = blend.SourceConstantAlpha;
+    const bool perPixelAlpha = (blend.AlphaFormat & AC_SRC_ALPHA) != 0;
+    auto over = [](unsigned dst, unsigned src, unsigned inv) { return std::min(255u, src + (dst * inv + 127) / 255); };
+    auto scale = [](unsigned channel, unsigned factor) { return (channel * factor + 127) / 255; };
     for (int y = y0; y < y1; ++y) {
         int v = (y - yDest) * hSource / hDest;
         const uint32_t* srow = s->pixels + size_t(std::clamp(ySource + v, 0, s->height - 1)) * s->width;
@@ -1853,14 +1862,34 @@ inline BOOL AlphaBlend(HDC hdcDest, int xDest, int yDest, int wDest, int hDest, 
         for (int x = x0; x < x1; ++x) {
             int u = (x - xDest) * wSource / wDest;
             uint32_t sp = srow[std::clamp(xSource + u, 0, s->width - 1)], dp = drow[x];
-            unsigned sa = (sp >> 24) * blend.SourceConstantAlpha / 255;
-            if (sa == 0) continue;
-            if (sa >= 255) { drow[x] = sp; continue; }
-            unsigned inv = 255 - sa;
-            drow[x] = 0xFF000000u
-                   | (channel((sp >> 16) & 255, (dp >> 16) & 255, sa, inv) << 16)
-                   | (channel((sp >> 8) & 255, (dp >> 8) & 255, sa, inv) << 8)
-                   | channel(sp & 255, dp & 255, sa, inv);
+            if (constant == 255) {
+                if (perPixelAlpha) {
+                    if (sp == 0) continue;                 // transparent premultiplied black leaves dst untouched
+                    if ((sp >> 24) == 255) { drow[x] = sp; continue; }
+                } else {
+                    drow[x] = sp; continue;
+                }
+            } else if (perPixelAlpha && (constant == 0 || sp == 0)) {
+                continue;
+            }
+            unsigned r, g, b, a;
+            if (perPixelAlpha) {
+                unsigned sa = constant == 255 ? (sp >> 24) : scale(sp >> 24, constant);
+                unsigned inv = 255 - sa;
+                unsigned sr = (sp >> 16) & 255, sg = (sp >> 8) & 255, sb = sp & 255;
+                if (constant != 255) { sr = scale(sr, constant); sg = scale(sg, constant); sb = scale(sb, constant); }
+                r = over((dp >> 16) & 255, sr, inv);
+                g = over((dp >> 8) & 255, sg, inv);
+                b = over(dp & 255, sb, inv);
+                a = std::min(255u, sa + ((dp >> 24) * inv + 127) / 255);
+            } else {
+                unsigned inv = 255 - constant;
+                r = ( ((dp >> 16) & 255) * inv + ((sp >> 16) & 255) * constant + 127) / 255;
+                g = ( ((dp >> 8) & 255) * inv + ((sp >> 8) & 255) * constant + 127) / 255;
+                b = ( (dp & 255) * inv + (sp & 255) * constant + 127) / 255;
+                a = ( (dp >> 24) * inv + (sp >> 24) * constant + 127) / 255;
+            }
+            drow[x] = (uint32_t(a) << 24) | (uint32_t(r) << 16) | (uint32_t(g) << 8) | uint32_t(b);
         }
     }
     d->dirty = d->dirty || d->windowBacked;
