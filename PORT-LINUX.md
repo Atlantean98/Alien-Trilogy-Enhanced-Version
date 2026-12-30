@@ -13,6 +13,7 @@ Last updated: 2026-12-30
 | 3. Win32 host layer ported (compat shim) | ✅ Done — commits `3b9852a`, `28c6f92` |
 | 4. Run the game for real (import disc data, playtest) | ✅ Done — disc imported, game boots to the main menu on Vulkan and Software (commits `03530b0`, `b124df7`, `835da19`) |
 | 5. Audio on Linux (SDL3 stream backend instead of the WASAPI stub) | ✅ Done — device starts and the mixer feeds it; `--audio-device-self-test` green (commit `24fe0c0`) |
+| 6. HD texture packs on Linux (stb PNG codec instead of the WIC stubs) | ✅ Done — bit-exact round-trip; `--texture-dump-self-test` green (commit `8d1005b`) |
 
 Current state: `decompilation/cpp/build-linux/recovered_world_explorer` builds and links with
 clang++ with 0 errors / 0 warnings (ELF 64-bit, ~11 MB). Runtime smoke tests pass
@@ -20,8 +21,9 @@ clang++ with 0 errors / 0 warnings (ELF 64-bit, ~11 MB). Runtime smoke tests pas
 The game also **runs for real**: with the disc imported into `GameData/` it boots to the main
 menu at 60 fps on the Vulkan backend (AMD RX 6750 XT / RADR) and on the software backend, with
 no crash at init (window, renderer, SDL input all up). Audio plays too (milestone 5): SDL3's
-stream backend feeds the same mixer the WASAPI worker drives on Windows. The Windows build path
-is untouched: everything is additive or `#if`-guarded.
+stream backend feeds the same mixer the WASAPI worker drives on Windows. HD texture packs load
+and dump as well (milestone 6): a vendored stb PNG codec replaces the WIC stubs. The Windows
+build path is untouched: everything is additive or `#if`-guarded.
 
 ## How to build
 
@@ -64,8 +66,8 @@ GPU on that machine: AMD RX 6750 XT (RDNA2) — relevant for the Vulkan backend 
 | Subsystem | Windows impl | Linux status |
 | --- | --- | --- |
 | Audio | WASAPI (`ExplorerAudio.cpp`) | ✅ Ported (milestone 5): SDL3 audio stream + data callback; PipeWire/ALSA/Pulse detected on the dev machine, dummy driver as a last resort. |
-| Coop transport | Named pipes + C# helper (`build_coop_transport.ps1`) | Delta codec portable, transport stubbed; `TRILOGY_BUILD_COOP` option exists but doesn't build on Linux yet. |
-| HD textures | WIC / `windowscodecs` | Inline always-fail stubs in `ExplorerCompression.h` + `ExplorerHdTextures.h`. Needs a Linux codec (libwebp/stb or stb_image-based). |
+| Coop transport | Named pipes + C# helper (`build_coop_transport.ps1`) | Delta codec portable, transport stubbed. **Decision (2026-12-30): deferred** — the helper is a TLS/SChannel bridge with X509 certificates, so a native port would drag in a TLS stack (OpenSSL/mbedTLS) and a dotnet runtime would add an external dependency; co-op stays stubbed on Linux for now. |
+| HD textures | WIC / `windowscodecs` | ✅ Ported (milestone 6): vendored stb PNG codec in `ExplorerHdTextures.h` (bit-exact 0xAARRGGBB round-trip). `ExplorerCompression.h`'s cabinet stub stays by design (replays use the game's own zero-run packing). |
 | Cabinet decompression | `cabinet.dll` | Falls back to built-in zero-run packing (`explorerWindowsCompression()` → false). |
 | Crash reporting | Minidump / SEH | Linux diagnostics branch works (`--simulate-abort` verified); no minidumps. |
 | Display mode | `ChangeDisplaySettingsExW` | Not implemented. |
@@ -133,11 +135,32 @@ Verified: `--audio-device-self-test` exits 0 and writes
 menu on Wayland streamed 321 buffers (≈ 7.5 s) with no errors. `ctest` and the smoke tests
 stay green. An actual audibility check on the desktop is left for human ears.
 
+## Milestone 6 — done (HD texture packs on Linux)
+
+The WIC stubs in `ExplorerHdTextures.h` are replaced by a vendored stb PNG codec
+(commit `8d1005b`), additive and `#if`-guarded — Windows keeps WIC and never sees stb:
+
+- **Vendor**: `decompilation/third_party/stb/` holds `stb_image.h` / `stb_image_write.h`
+  (nothings/stb, master `21866938`, public domain) plus a README with the provenance. The
+  Linux CMake branch adds the folder to the game target's include path.
+- **`encode`/`decode`**: the pixels are `0xAARRGGBB`; PNG wants RGBA bytes, so red and blue
+  trade places on the way out and back on the way in — the round-trip is bit-exact (the
+  self-test compares whole pixel arrays). stb reads any PNG flavour (palette, grayscale,
+  alpha) as 8-bit RGBA, the same contract WIC's format converter offered.
+- **One implementation TU**: the `STB_IMAGE_*_IMPLEMENTATION` defines live in
+  `ExplorerAssets.cpp`; the other TUs that include the header only see declarations.
+
+Verified: `--texture-dump-self-test` exits 0 on Linux — a 256x256 page and a 12x10 sprite
+(see-through pixels included) round-trip bit-exactly, an edited pack copy loads with HD
+textures on, and 101 HUD pieces dump with a pack swapping them at 4x (tracker 328x296
+included). `ctest`, the smoke tests and the audio test stay green.
+
 ## Remaining work (next milestones)
 
-1. **HD textures:** Linux image codec for the WIC stub (`ExplorerCompression.h` / `ExplorerHdTextures.h`).
-2. **Coop (optional):** decide C# → native port vs. dotnet runtime for `CoopSecureTransport.cs`.
-3. **Upstream:** when it works end to end, open a PR to Atlantean98 keeping the credit note
+1. **Coop (optional, deferred):** the `CoopSecureTransport.cs` decision (native port vs.
+   dotnet runtime — see the debt table; either way it needs a TLS stack, and co-op stays
+   stubbed on Linux meanwhile).
+2. **Upstream:** when it works end to end, open a PR to Atlantean98 keeping the credit note
    required by CONTRIBUTING.md ("Forks and ports keep the copyright notices and credit
    Atlantean / NobleElite with a link back here").
 
