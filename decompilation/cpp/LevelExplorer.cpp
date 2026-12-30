@@ -1794,7 +1794,7 @@ struct Scene {
         std::memcpy(cells.data(),m.bytes.data()+m.d(0xa0c40),cells.size()*sizeof(LevelCell));
     }
     void draw(HDC dc,int width,int height,ExplorerGpu* gpu=nullptr){menu.lockPvp(coopVersus);
-        explorerFogScale=ExplorerMenu::drawDistanceScale(menu.drawDistance);if(gpu){gpu->setFogScale(float(explorerFogScale));gpu->setCrt(crtGameActive());gpu->setScanlines(scanlineStrength());gpu->setBloom(float(menu.bloomStrength)/100.f);gpu->setSuperSample(menu.renderScale==0?100u:menu.renderScale==1?150u:200u);gpu->setSsao(menu.ssao);}
+        explorerFogScale=ExplorerMenu::drawDistanceScale(menu.drawDistance);if(gpu){gpu->setFogScale(float(explorerFogScale));gpu->setCrt(crtGameActive());gpu->setScanlines(scanlineStrength());gpu->setBloom(float(menu.bloomStrength)/100.f);gpu->setSuperSample(menu.renderScale==0?100u:menu.renderScale==1?150u:200u);gpu->setSsao(float(menu.ssao)/100.f);}
         {const std::array<int,5> wanted{menu.contrast,menu.gamma,menu.highlights,menu.midtones,menu.shadows};if(wanted!=gradeSettings){gradeSettings=wanted;gradeCurve=explorerGradeCurve(wanted[0],wanted[1],wanted[2],wanted[3],wanted[4]);gradeOn=!explorerGradeIdentity(wanted[0],wanted[1],wanted[2],wanted[3],wanted[4]);}
          if(gpu)gpu->setGrade(gradeCurve.data(),gradeOn);}
         if(hasMovies()){movie.draw(dc,width,height);   /* the intro and other movies: how to skip them, along the bottom (playtest 2026-12-18) */
@@ -4167,7 +4167,7 @@ void gpuSelfTest(unsigned backend){
    gpu->setSuperSample(100);
    /* Ambient occlusion: creases where the world's depth changes darken; flat ground and the HUD stay put. */
    {
-    auto aoCapture=[&](bool on,float dof,const std::string& name){gpu->setSsao(on?1u:0u);gpu->setDepthOfField(dof);gpu->setBloom(0);gpu->setSuperSample(100);auto file=scene.root/("decompilation/reports/gpu-"+tag+"-ao-"+name+".bmp");for(unsigned frame=0;frame<4;++frame){auto dc=gpu->begin(1280,800);rectangle(nullptr,0.25f,0.25f,0.25f,0,0,1280,800,4000);rectangle(&bloomWhite,1,1,1,400,300,500,350,1000);RECT marker{20,20,40,40};auto brush=CreateSolidBrush(RGB(255,0,255));FillRect(dc,&marker,brush);DeleteObject(brush);if(frame==2)gpu->screenshot(file);gpu->finish(false);}return read(file);};
+    auto aoCapture=[&](bool on,float dof,const std::string& name){gpu->setSsao(on?1.f:0.f);gpu->setDepthOfField(dof);gpu->setBloom(0);gpu->setSuperSample(100);auto file=scene.root/("decompilation/reports/gpu-"+tag+"-ao-"+name+".bmp");for(unsigned frame=0;frame<4;++frame){auto dc=gpu->begin(1280,800);rectangle(nullptr,0.25f,0.25f,0.25f,0,0,1280,800,4000);rectangle(&bloomWhite,1,1,1,400,300,500,350,1000);RECT marker{20,20,40,40};auto brush=CreateSolidBrush(RGB(255,0,255));FillRect(dc,&marker,brush);DeleteObject(brush);if(frame==2)gpu->screenshot(file);gpu->finish(false);}return read(file);};
     auto aoOff=aoCapture(false,0.f,"off"),aoOn=aoCapture(true,0.f,"on"),aoDof=aoCapture(true,0.5f,"dof");
     if(rgb(aoOn,30,30)!=0xff00ff)throw std::runtime_error("Ambient occlusion changed the HUD");
     if(rgb(aoOn,100,100)!=rgb(aoOff,100,100))throw std::runtime_error("Ambient occlusion darkened flat ground far from the crease");
@@ -4176,7 +4176,7 @@ void gpuSelfTest(unsigned backend){
     if(luma(aoOn,600,450)<240)throw std::runtime_error("Ambient occlusion darkened the box face");
     if(rgb(aoDof,30,30)!=0xff00ff||luma(aoDof,640,400)<200)throw std::runtime_error("Ambient occlusion with depth of field lost the picture");
    }
-   gpu->setSsao(0);
+   gpu->setSsao(0.f);
    gpu->setDepthOfField(0);gpu->setBloom(0);gpu->setAntialiasing(0);gpu->invalidate();
   }
  std::sort(times.begin(),times.end());double average=0;for(auto t:times)average+=t;average/=times.size();std::ofstream report(scene.root/("decompilation/reports/gpu_"+tag+"_checks.json"));report<<"{\"status\":\"passed\",\"renderer\":\""<<gpu->name()<<"\",\"average_ms\":"<<average<<",\"begin_ms\":"<<beginMs/times.size()<<",\"draw_ms\":"<<drawMs/times.size()<<",\"finish_ms\":"<<finishMs/times.size()<<",\"p95_ms\":"<<times[times.size()*95/100]<<",\"uncapped_fps\":"<<1000/average<<",\"draw_calls\":"<<calls<<",\"stages_ms\":["<<scene.renderStages[0]<<","<<scene.renderStages[1]<<","<<scene.renderStages[2]<<","<<scene.renderStages[3]<<","<<scene.renderStages[4]<<"],\"triangles\":"<<triangles<<",\"resolution_4k\":true,\"msaa_modes_checked\":"<<aaModes<<",\"dof_msaa_modes_checked\":"<<dofModes<<",\"depth_alpha_resize_fade_checks\":4,\"scope\":\"Hidden-window GPU rendering, 120 measured frames after 30 warmup; no simulation, no vsync\"}";gpu.reset();DestroyWindow(window);
