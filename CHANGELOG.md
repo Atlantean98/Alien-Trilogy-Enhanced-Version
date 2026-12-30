@@ -32,6 +32,14 @@ numbers; this file tracks the port's work.
   block in `--gpu-self-test` (a diagonal edge smooths at 2x and stays hard at 1x).
 - Anisotropic texture filtering (Options > Graphics > Texture filtering now cycles Nearest /
   Bilinear / Anisotropic): keeps floor and wall textures sharp at a distance on Vulkan.
+- Ambient occlusion (Options > Graphics > Ambient occlusion, off by default): darkens the
+  corners and creases where geometry meets, using the world's depth buffer. A half-resolution
+  screen-space pass samples a golden-angle spiral of depth taps and multiplies the result over
+  the world (after the depth-of-field composite, before bloom); the HUD and CRT passes run after
+  it and are never touched. Works alongside depth of field and bloom. With Ambient occlusion off
+  no pass is issued and the frame path is unchanged. Self-test: the ambient occlusion block in
+  `--gpu-self-test` (creases darken around a bright box, HUD and distant background untouched,
+  DoF + occlusion combined).
 - Bloom reads clearly now: the bright pass starts at ~30% luminance instead of 40% (larger
   knee), the blur step is doubled (wider glow) and the combine goes up to 1.5x.
 
