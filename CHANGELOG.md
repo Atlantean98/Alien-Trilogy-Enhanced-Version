@@ -26,8 +26,25 @@ numbers; this file tracks the port's work.
   the glow adds on top). With Bloom at 0% no pass is issued and the frame path is unchanged.
   Self-test: the bloom block in `--gpu-self-test` (glow around a bright rectangle, HUD and
   distant background untouched, DoF + bloom combined).
+- Supersampling (Options > Graphics > Supersampling, Off / 1.5x / 2x): the world is rendered
+  at 1.5x or 2x the window's resolution and scaled down with linear sampling, smoothing edges
+  and texture shimmer on top of MSAA; the HUD stays at native resolution. Self-test: the SSAA
+  block in `--gpu-self-test` (a diagonal edge smooths at 2x and stays hard at 1x).
+- Anisotropic texture filtering (Options > Graphics > Texture filtering now cycles Nearest /
+  Bilinear / Anisotropic): keeps floor and wall textures sharp at a distance on Vulkan.
+- Bloom reads clearly now: the bright pass starts at ~30% luminance instead of 40% (larger
+  knee), the blur step is doubled (wider glow) and the combine goes up to 1.5x.
 
 ### Fixed
+- Self-tests no longer write the player's `decompilation/user/settings.cfg` (they ran with
+  menu instances whose root was empty, so `persist()` wrote to a path relative to the working
+  directory; run from the game folder that was the real settings file, resetting the player's
+  options). Every self-test menu now gets a fixture root under `decompilation/reports/`.
+- `--gpu-self-test` no longer depended on the player's menu picture settings: it loaded the
+  real menu settings and the world draw applied their tone curve (contrast/gamma/highlights/
+  midtones/shadows), which failed the photo-filter palette check against `applyPhotoFilter`
+  on a customized profile. It now loads the menu from a fixture root and resets picture,
+  bloom, supersampling, filtering, HD textures and draw distance values.
 
 - HUD fonts and status art drawn with `AlphaBlend` (`AC_SRC_ALPHA`) were darkened twice on
   Linux: the shim used straight-alpha blending (`src*sa + dst*(1-sa)`) on sources that are
