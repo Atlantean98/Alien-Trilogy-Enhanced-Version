@@ -12,14 +12,16 @@ Last updated: 2026-12-30
 | 2. Linux build system (bgfx + SDL3 from source, Vulkan shaders) | ✅ Done — commit `485d86e` |
 | 3. Win32 host layer ported (compat shim) | ✅ Done — commits `3b9852a`, `28c6f92` |
 | 4. Run the game for real (import disc data, playtest) | ✅ Done — disc imported, game boots to the main menu on Vulkan and Software (commits `03530b0`, `b124df7`, `835da19`) |
+| 5. Audio on Linux (SDL3 stream backend instead of the WASAPI stub) | ✅ Done — device starts and the mixer feeds it; `--audio-device-self-test` green (commit `24fe0c0`) |
 
 Current state: `decompilation/cpp/build-linux/recovered_world_explorer` builds and links with
 clang++ with 0 errors / 0 warnings (ELF 64-bit, ~11 MB). Runtime smoke tests pass
 (`--simulate-error` exits 0, `--simulate-abort` exits 3 and writes a crash report).
 The game also **runs for real**: with the disc imported into `GameData/` it boots to the main
 menu at 60 fps on the Vulkan backend (AMD RX 6750 XT / RADR) and on the software backend, with
-no crash at init (window, renderer, SDL input all up). The Windows build path is untouched:
-everything is additive or `#if`-guarded.
+no crash at init (window, renderer, SDL input all up). Audio plays too (milestone 5): SDL3's
+stream backend feeds the same mixer the WASAPI worker drives on Windows. The Windows build path
+is untouched: everything is additive or `#if`-guarded.
 
 ## How to build
 
@@ -61,7 +63,7 @@ GPU on that machine: AMD RX 6750 XT (RDNA2) — relevant for the Vulkan backend 
 
 | Subsystem | Windows impl | Linux status |
 | --- | --- | --- |
-| Audio | WASAPI (`ExplorerAudio.cpp`) | `start()` returns false — game runs **silent**. Port to SDL/ALSA/PipeWire next. |
+| Audio | WASAPI (`ExplorerAudio.cpp`) | ✅ Ported (milestone 5): SDL3 audio stream + data callback; PipeWire/ALSA/Pulse detected on the dev machine, dummy driver as a last resort. |
 | Coop transport | Named pipes + C# helper (`build_coop_transport.ps1`) | Delta codec portable, transport stubbed; `TRILOGY_BUILD_COOP` option exists but doesn't build on Linux yet. |
 | HD textures | WIC / `windowscodecs` | Inline always-fail stubs in `ExplorerCompression.h` + `ExplorerHdTextures.h`. Needs a Linux codec (libwebp/stb or stb_image-based). |
 | Cabinet decompression | `cabinet.dll` | Falls back to built-in zero-run packing (`explorerWindowsCompression()` → false). |
@@ -102,17 +104,40 @@ both fixed with minimal, Windows-preserving changes:
 
 Verified: Vulkan on the real display (RX 6750 XT / RADR) logs "Initializing backend 2" → main menu
 → "fps 60 (GPU renderer)", closes normally; the software renderer renders the menu (a pure-X11
-capture reads back a full-colour frame). Audio stays silent (known debt below). Note: Vulkan is
+capture reads back a full-colour frame). Audio stays silent (ported later, in milestone 5). Note: Vulkan is
 **not** available under `Xvfb` (no GPU presentation path on a virtual X server) — the game correctly
 detects this and falls back to software; use a real display for the Vulkan backend.
 
+## Milestone 5 — done (audio on Linux)
+
+The WASAPI stub is replaced by an SDL3 backend in `ExplorerAudio.cpp` (commit `24fe0c0`),
+additive and `#if`-guarded — the Windows path is untouched:
+
+- **CMake**: the Linux SDL3 build flips `SDL_AUDIO` to ON. On the dev machine SDL3 finds
+  PipeWire 1.6.12 (dlopen'd), ALSA 1.2.16 and PulseAudio, with the dummy driver as a last
+  resort; `SDL_OpenAudioDeviceStream` picks the best available.
+- **`start()` (Linux branch)**: `SDL_InitSubSystem(SDL_INIT_AUDIO)`, then
+  `SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, …)` with a captureless-lambda
+  data callback (the SDL3 example's `FeedTheAudioStreamMore` pattern). The callback takes the
+  `additional_amount` bytes SDL asks for, mixes them with the *same* `Impl::fill()` the WASAPI
+  worker drives on Windows (stereo int16, 44.1 kHz, `BufferFrames` chunks) and puts them into
+  the stream. The device starts paused; `SDL_ResumeAudioStreamDevice` starts its clock.
+- **Teardown**: the destructor pauses and destroys the stream (destroying it also closes the
+  device); the status report (`audio_device_status.json`) now names the backend
+  ("SDL3 audio stream callback") and the device's real buffer size.
+- **Exception text**: the self-test's "Cannot start WASAPI output device" became platform-neutral.
+
+Verified: `--audio-device-self-test` exits 0 and writes
+`decompilation/reports/audio_device_status.json` with `submitted_buffers: 55` (the pump fired
+55 times ≈ 1.3 s of audio at the device's 1024-frame buffer); a normal 8 s run to the main
+menu on Wayland streamed 321 buffers (≈ 7.5 s) with no errors. `ctest` and the smoke tests
+stay green. An actual audibility check on the desktop is left for human ears.
+
 ## Remaining work (next milestones)
 
-1. **Audio:** replace the WASAPI stub with an SDL/ALSA/PipeWire backend in `ExplorerAudio.cpp`
-   (the game currently runs silent — `start()` returns false).
-2. **HD textures:** Linux image codec for the WIC stub (`ExplorerCompression.h` / `ExplorerHdTextures.h`).
-3. **Coop (optional):** decide C# → native port vs. dotnet runtime for `CoopSecureTransport.cs`.
-4. **Upstream:** when it works end to end, open a PR to Atlantean98 keeping the credit note
+1. **HD textures:** Linux image codec for the WIC stub (`ExplorerCompression.h` / `ExplorerHdTextures.h`).
+2. **Coop (optional):** decide C# → native port vs. dotnet runtime for `CoopSecureTransport.cs`.
+3. **Upstream:** when it works end to end, open a PR to Atlantean98 keeping the credit note
    required by CONTRIBUTING.md ("Forks and ports keep the copyright notices and credit
    Atlantean / NobleElite with a link back here").
 
