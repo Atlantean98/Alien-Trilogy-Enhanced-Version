@@ -19,6 +19,18 @@ numbers; this file tracks the port's work.
   (`tools/check_core_sanitizers.sh`), and the full Linux build runs `ctest` plus the
   `--simulate-error` smoke test.
 
+### Fixed
+
+- Menus, pause screens and text were black on the Vulkan renderer: the compat shim's
+  `SelectObject(dc, null)` (how the game restores a previous brush/pen/font, which the shim
+  reports as null) also dropped the DC's selected bitmap, so every GDI draw after it went
+  nowhere. Video and in-game world survived because they do not go through that path.
+- Language packs did not apply (names came out cut and no line matched): the shim's
+  `MultiByteToWideChar` bounded its write loop on `dst + written` while `dst` was being
+  advanced, so it wrote half the characters and zeroed the rest.
+- Screenshots and the GPU self-test's BMP reads were off by two bytes: the shim's
+  `BITMAPFILEHEADER` was 16 bytes (unpacked, aligning the DWORD) instead of Windows' 14.
+
 ## Milestone 6 — HD texture packs on Linux (2026-12-30) ✅
 
 HD texture packs read and written with the vendored stb PNG codec instead of the WIC stubs
