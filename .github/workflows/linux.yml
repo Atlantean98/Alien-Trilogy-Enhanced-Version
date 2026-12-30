@@ -21,12 +21,12 @@ jobs:
         run: tools/check_core_sanitizers.sh
 
   build-linux:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Install the Linux build's dependencies
-        run: sudo apt-get update && sudo apt-get install -y zlib1g-dev
+        run: sudo apt-get update && sudo apt-get install -y zlib1g-dev libx11-dev libgl1-mesa-dev
       - name: Fetch the SDL3 source the Linux build adds (same version Windows ships)
         run: |
           mkdir -p decompilation/third_party/sdl3
