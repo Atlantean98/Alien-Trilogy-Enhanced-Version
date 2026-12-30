@@ -2319,6 +2319,9 @@ inline BOOL EndPaint(HWND hwnd, const PAINTSTRUCT*) {
             std::memcpy(dest, dc->pixels + size_t(y) * size_t(dc->width), size_t(copyW) * 4);
         }
         SDL_UnlockSurface(surface);
+        // Reflect the copied frame on the window: SDL does not present the surface
+        // on unlock, so without this the software renderer's window stays black.
+        SDL_UpdateWindowSurface(hwnd);
     }
     dc->dirty = false;
     return TRUE;
