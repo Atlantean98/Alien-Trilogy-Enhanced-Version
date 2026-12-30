@@ -34,6 +34,38 @@ ctest --test-dir decompilation/cpp/build-linux
 ./decompilation/cpp/build-linux/recovered_world_explorer --simulate-error   # smoke test
 ```
 
+## Running and self-tests on Linux
+
+Run with `--renderer vulkan` (or pick `Vulkan` under Options → Graphics → Graphics API once;
+it is saved). On a fresh settings file `renderer` defaults to `0` (`DirectX 11`), which bgfx
+does not have on Linux: `bgfx::init` fails cleanly and the game falls back to software with a
+notice. Linux builds ship SPIR-V shaders for the Vulkan renderer (OpenGL is not shader-compiled).
+Vulkan also needs a real display (Wayland or X11 with a GPU driver), not `Xvfb`.
+
+With disc data imported (`GameData/PS1/CD`), the port's checks pass on the real display. Self-tests
+report through the exit code and `decompilation/reports/exploration-error.txt` (only written on
+failure; stdout is normally empty):
+
+```sh
+export XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-1   # or your DISPLAY on X11
+BIN=./decompilation/cpp/build-linux/recovered_world_explorer
+$BIN --gpu-self-test --renderer vulkan        # Vulkan pixel checks (menus, text, HUD, DoF, filters, movie)
+$BIN --retro-self-test --renderer vulkan
+$BIN --glass-self-test --renderer vulkan
+$BIN --menu-self-test                       # the three self-tests CONTRIBUTING.md asks for
+$BIN --survival-self-test
+$BIN --isolation-self-test
+$BIN --bullet-trail-self-test
+$BIN --texture-dump-self-test
+$BIN --audio-device-self-test
+$BIN --portable-layout-self-test
+```
+
+`--gpu-self-test` without `--renderer vulkan` (or with `--renderer opengl`/`dx11`) asks for
+backend `0` (Direct3D 11 on Windows) and exits with `Requested GPU backend unavailable` on Linux;
+that is expected, pass `--renderer vulkan`. `--retro-self-test` and `--glass-self-test` without
+`--renderer` default to the software renderer (backend 3).
+
 Toolchain used for the port (all available on the dev machine): clang++ 23.1.7, cmake 4.5.2, ninja, python3.
 GPU on that machine: AMD RX 6750 XT (RDNA2) — relevant for the Vulkan backend test in milestone 4.
 
@@ -176,9 +208,9 @@ Three small additive changes on top of milestone 6 (the Windows build path is un
 1. **Coop (optional, deferred):** the `CoopSecureTransport.cs` decision (native port vs.
    dotnet runtime — see the debt table; either way it needs a TLS stack, and co-op stays
    stubbed on Linux meanwhile).
-2. **Upstream:** when it works end to end, open a PR to Atlantean98 keeping the credit note
-   required by CONTRIBUTING.md ("Forks and ports keep the copyright notices and credit
-   Atlantean / NobleElite with a link back here").
+2. **Upstream review:** PR Atlantean98/Alien-Trilogy-Enhanced-Version#82 (`linux-port` → `main`)
+   is open, with the credit note required by CONTRIBUTING.md ("Forks and ports keep the copyright
+   notices and credit Atlantean / NobleElite with a link back here"). Waiting on maintainer review.
 
 ## Rules that apply to this branch
 
