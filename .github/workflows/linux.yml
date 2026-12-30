@@ -1,0 +1,43 @@
+name: Linux checks
+
+# The Linux port's own CI. The recovered core is checked under sanitizers on every push, and the
+# full Linux build (bgfx + SDL3 from source, Vulkan shaders) is built, tested and smoke-run.
+# Game data never enters CI: only the checks that do not need the disc run here; the data
+# self-tests (texture dump, audio device, the menu/survival/isolation ones) run on a machine
+# with an imported disc, as PORT-LINUX.md describes.
+
+on:
+  push:
+    branches: [linux-port, main]
+  pull_request:
+
+jobs:
+  core-sanitizers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Recovered core under ASan + UBSan
+        run: tools/check_core_sanitizers.sh
+
+  build-linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Linux build's dependencies
+        run: sudo apt-get update && sudo apt-get install -y zlib1g-dev
+      - name: Fetch the SDL3 source the Linux build adds (same version Windows ships)
+        run: |
+          mkdir -p decompilation/third_party/sdl3
+          curl -sSL -o /tmp/SDL3-3.4.20.tar.gz https://github.com/libsdl-org/SDL/releases/download/release-3.4.20/SDL3-3.4.20.tar.gz
+          tar xzf /tmp/SDL3-3.4.20.tar.gz -C decompilation/third_party/sdl3
+          mv decompilation/third_party/sdl3/SDL3-3.4.20 decompilation/third_party/sdl3/SDL3-3.4.20-src
+      - name: Configure
+        run: cmake -S decompilation/cpp -B build -G Ninja -DCMAKE_CXX_COMPILER=clang++
+      - name: Build
+        run: cmake --build build
+      - name: Core checks (ctest)
+        run: ctest --test-dir build --output-on-failure
+      - name: Smoke test (diagnostics branch; needs no game data)
+        run: ./build/recovered_world_explorer --simulate-error

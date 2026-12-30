@@ -155,6 +155,22 @@ Verified: `--texture-dump-self-test` exits 0 on Linux — a 256x256 page and a 1
 textures on, and 101 HUD pieces dump with a pack swapping them at 4x (tracker 328x296
 included). `ctest`, the smoke tests and the audio test stay green.
 
+## Post-milestone hygiene (2026-12-30)
+
+Three small additive changes on top of milestone 6 (the Windows build path is untouched):
+
+- **Clear game-data error**: launching without `GameData/PS1/CD` says where it looked and how to
+  import the disc, instead of failing deep inside the asset loader. Verified end-to-end: with the
+  folder moved away, the game prints the expected path and exits 1.
+- **Portable mode**: a `portable.txt` file beside the executable moves every piece of user state
+  (menu settings, service record, save slots, achievements) to `portable/` beside it, so the game
+  folder can stay read-only. Game data and session logs stay in the game folder.
+  Self-test: `--portable-layout-self-test` (green).
+- **Release hygiene**: `CHANGELOG.md` at the root and Linux CI (`.github/workflows/linux.yml`):
+  the recovered core builds and passes under ASan+UBSan on every push
+  (`tools/check_core_sanitizers.sh`), and the full Linux build runs `ctest` plus the
+  `--simulate-error` smoke test. Data self-tests stay local (CI has no disc).
+
 ## Remaining work (next milestones)
 
 1. **Coop (optional, deferred):** the `CoopSecureTransport.cs` decision (native port vs.
