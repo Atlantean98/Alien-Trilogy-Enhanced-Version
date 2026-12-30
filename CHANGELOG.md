@@ -30,6 +30,14 @@ numbers; this file tracks the port's work.
   advanced, so it wrote half the characters and zeroed the rest.
 - Screenshots and the GPU self-test's BMP reads were off by two bytes: the shim's
   `BITMAPFILEHEADER` was 16 bytes (unpacked, aligning the DWORD) instead of Windows' 14.
+- Crash on startup after picking `Render resolution: Original (240 lines)`: the world and photo
+  targets asked for a D24S8 depth texture, which bgfx on Vulkan only offers when the driver
+  takes VK_FORMAT_D24_UNORM_S8_UINT as an attachment (RADV does not), so the handle came
+  back invalid and bgfx aborted. The depth format is picked from the live caps now
+  (D32FS8 on Vulkan), the same fix unlocks the MSAA modes (they were hidden because the
+  caps check used D24S8), and a failed allocation raises a clean error instead of crashing.
+- Fullscreen and borderless fullscreen now take effect on Wayland: the window layer asks
+  SDL for fullscreen when the game switches the window to its popup style.
 
 ## Milestone 6 — HD texture packs on Linux (2026-12-30) ✅
 
