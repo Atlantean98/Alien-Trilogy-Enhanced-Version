@@ -126,7 +126,7 @@ if(LINUX)
     set(SDL_SHARED OFF CACHE BOOL "" FORCE)
     set(SDL_STATIC ON CACHE BOOL "" FORCE)
     set(SDL_VIDEO ON CACHE BOOL "" FORCE)     # windows, displays and input
-    set(SDL_AUDIO OFF CACHE BOOL "" FORCE)    # the WASAPI audio backend has no Linux port yet (stubbed)
+    set(SDL_AUDIO ON CACHE BOOL "" FORCE)     # SDL3 audio (PipeWire/ALSA/Pulse, dummy last) feeds the Linux mixer port
     set(SDL_POWER OFF CACHE BOOL "" FORCE)
     set(SDL_JOYSTICK ON CACHE BOOL "" FORCE)  # the gamepad layer (ExplorerController)
     set(SDL_HAPTIC OFF CACHE BOOL "" FORCE)

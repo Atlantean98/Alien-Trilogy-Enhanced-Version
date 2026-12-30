@@ -7009,7 +7009,7 @@ if(std::wstring(GetCommandLineW()).find(L"--upnp-router-test")!=std::wstring::np
     if(dayOneTest){dayOneSelfTest();return 0;}
     if(logicTest){logicSelfTest();return 0;}
     if(benchmark){
-        if(audioTest){scene.audio->pause(true);if(!scene.audio->start())throw std::runtime_error("Cannot start WASAPI output device");}
+        if(audioTest){scene.audio->pause(true);if(!scene.audio->start())throw std::runtime_error("Cannot start the audio output device");}
         auto screen=GetDC(nullptr),dc=CreateCompatibleDC(screen);auto bitmap=CreateCompatibleBitmap(screen,1280,800);auto old=SelectObject(dc,bitmap);std::vector<double> durations;LARGE_INTEGER frequency;QueryPerformanceFrequency(&frequency);
         const auto args=std::wstring_view(GetCommandLineW());
         scene.cullStaticFaces=args.find(L"--no-view-culling")==std::wstring_view::npos;
