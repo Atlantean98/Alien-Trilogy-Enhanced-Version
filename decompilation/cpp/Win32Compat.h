@@ -694,12 +694,14 @@ struct PAINTSTRUCT {
     BOOL fIncUpdate;
     BYTE rgbReserved[32];
 };
+#pragma pack(push,2)   // as Windows: 14 bytes, not 16 (the BMP files the game writes depend on it)
 struct BITMAPFILEHEADER {
     WORD bfType;
     DWORD bfSize;
     WORD bfReserved1, bfReserved2;
     DWORD bfOffBits;
 };
+#pragma pack(pop)
 struct BITMAPINFOHEADER {
     DWORD biSize;
     LONG biWidth, biHeight;
@@ -921,7 +923,9 @@ inline int MultiByteToWideChar(UINT codePage, DWORD, const char* src, int cbSrc,
     }
     size_t written = 0;
     wchar_t* limit = dst + size_t(cbDst);
-    while (p < end && dst + written < limit) {
+    // dst is advanced by the loop: bounding on dst + written stopped it halfway and left
+    // the rest of the buffer zeroed (which broke the language packs: names and lines were cut).
+    while (p < end && dst < limit) {
         unsigned int cp = explorerDecodeUtf8(p, end);
         *dst++ = wchar_t(cp);
         ++written;
@@ -1304,9 +1308,11 @@ inline HGDIOBJ SelectObject(HDC hdc, HGDIOBJ obj) {
     auto* dc = static_cast<ExplorerGdiDC*>(hdc);
     if (!dc) return nullptr;
     if (!obj) {
-        HGDIOBJ old = dc->selected;
-        if (dc->selected) { dc->selected = nullptr; dc->pixels = dc->own.empty() ? nullptr : dc->own.data(); }
-        return old;
+        // Callers pass back whatever SelectObject returned before; a fresh DC has no
+        // brush/pen/font, so that is null. Restoring it must not drop the bitmap that
+        // is selected: its pixels are the drawing target (dropping them blanked the
+        // GPU renderer's canvas and with it every menu).
+        return nullptr;
     }
     auto* o = static_cast<ExplorerGdiObject*>(obj);
     if (o->type == EXPLORER_GDI_BITMAP) {
