@@ -156,7 +156,8 @@ if(LINUX)
     # On Linux the host sources' #include <windows.h> resolves to the shim in
     # linux_compat/, which pulls in Win32Compat.h (the portable Win32 layer).
     # This directory is added only here, so the Windows build is untouched.
-    target_include_directories(recovered_level_explorer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/linux_compat")
+    # third_party/stb carries the public-domain PNG codec for the Linux HD textures.
+    target_include_directories(recovered_level_explorer PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/linux_compat" "${CMAKE_CURRENT_SOURCE_DIR}/../third_party/stb")
 
     # The co-op transport helper (tools/build_coop_transport.ps1 + CoopSecureTransport.cs) is
     # Windows-only today; on Linux it is never built and the co-op code is a stub.

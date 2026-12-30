@@ -15,6 +15,9 @@
 #include <windows.h>
 #if defined(_WIN32)
 #include <wincodec.h>
+#else
+#include <stb_image.h>         /* the Linux HD-texture codec: public domain, vendored under third_party/stb */
+#include <stb_image_write.h>
 #endif
 #include <ctype.h>
 #include <algorithm>
@@ -122,8 +125,12 @@ private:
         std::vector<unsigned> rows(pixels);   /* WritePixels takes a non-const buffer */
         return SUCCEEDED(frame->WritePixels(h,w*4,UINT(rows.size()*4),reinterpret_cast<BYTE*>(rows.data())))&&SUCCEEDED(frame->Commit())&&SUCCEEDED(encoder->Commit());
 #else
-        (void)file;(void)pixels;(void)w;(void)h;
-        return false;   // WIC is Windows-only: HD texture packs cannot be written on Linux.
+        // Linux: stb_image_write (vendored, public domain) writes the PNG. The pixels are
+        // 0xAARRGGBB and PNG wants RGBA bytes, so red and blue trade places per pixel.
+        std::vector<unsigned char> rgba(pixels.size()*4);
+        for(size_t i=0;i<pixels.size();++i){const unsigned p=pixels[i];
+            rgba[i*4]=static_cast<unsigned char>(p>>16);rgba[i*4+1]=static_cast<unsigned char>(p>>8);rgba[i*4+2]=static_cast<unsigned char>(p);rgba[i*4+3]=static_cast<unsigned char>(p>>24);}
+        return stbi_write_png(file.string().c_str(),int(w),int(h),4,rgba.data(),int(w)*4)!=0;
 #endif
     }
     std::map<uint64_t,std::vector<Entry>> entries;std::map<const std::vector<unsigned>*,uint64_t> keys;std::map<uint64_t,Image> cache;Image scratch;
@@ -156,8 +163,15 @@ private:
         UINT w=0,h=0;if(FAILED(convert->GetSize(&w,&h))||!w||!h||w>8192||h>8192)return false;out.width=w;out.height=h;out.pixels.assign(size_t(w)*h,0);
         return SUCCEEDED(convert->CopyPixels(nullptr,w*4,UINT(out.pixels.size()*4),reinterpret_cast<BYTE*>(out.pixels.data())));
 #else
-        (void)file;(void)out;
-        return false;   // WIC is Windows-only: HD texture packs cannot be read on Linux.
+        // Linux: stb_image reads any PNG format as 8-bit RGBA; the game keeps 0xAARRGGBB.
+        int w=0,h=0,comp=0;
+        unsigned char* raw=stbi_load(file.string().c_str(),&w,&h,&comp,4);
+        if(!raw||!w||!h||w>8192||h>8192){if(raw)stbi_image_free(raw);return false;}
+        out.width=unsigned(w);out.height=unsigned(h);out.pixels.resize(size_t(w)*h);
+        for(size_t i=0;i<out.pixels.size();++i){const unsigned char* b=raw+i*4;
+            out.pixels[i]=(unsigned(b[3])<<24)|(unsigned(b[0])<<16)|(unsigned(b[1])<<8)|unsigned(b[2]);}
+        stbi_image_free(raw);
+        return true;
 #endif
     }
 
