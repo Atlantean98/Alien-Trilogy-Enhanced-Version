@@ -36,10 +36,11 @@ ctest --test-dir decompilation/cpp/build-linux
 
 ## Running and self-tests on Linux
 
-Run with `--renderer vulkan` (or pick `Vulkan` under Options → Graphics → Graphics API once;
-it is saved). On a fresh settings file `renderer` defaults to `0` (`DirectX 11`), which bgfx
-does not have on Linux: `bgfx::init` fails cleanly and the game falls back to software with a
-notice. Linux builds ship SPIR-V shaders for the Vulkan renderer (OpenGL is not shader-compiled).
+Fresh settings now default to `Vulkan` on Linux (`renderer` = `2` in `ExplorerMenu.h`; Windows
+keeps `0` = DirectX 11), so the game boots on Vulkan without `--renderer` or menu changes when a
+GPU/display is available. If Vulkan init still fails, bgfx falls back to software with a notice.
+`--renderer vulkan` or Options → Graphics → Graphics API still overrides and saves the choice.
+Linux builds ship SPIR-V shaders for the Vulkan renderer (OpenGL is not shader-compiled).
 Vulkan also needs a real display (Wayland or X11 with a GPU driver), not `Xvfb`.
 
 With disc data imported (`GameData/PS1/CD`), the port's checks pass on the real display. Self-tests

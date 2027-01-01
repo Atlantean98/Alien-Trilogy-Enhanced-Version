@@ -117,7 +117,13 @@ public:
  bool pvpLocked=false,pvpChanged=false;PvpSettings pvpOwn{};
  PvpSettings pvpCurrent()const;void pvpApply(const PvpSettings&);
  void lockPvp(bool on){if(on==pvpLocked)return;if(on){pvpOwn=pvpCurrent();pvpApply(PvpLockedSettings);}else pvpApply(pvpOwn);pvpLocked=on;pvpChanged=true;}bool draggingFov()const;
- bool difficultyLocked=false;bool open=false,hasGame=false,invert=false,sway=false,headBob=false;unsigned difficulty=1,sensitivity=30,sfx=100,music=100,resolution=0,renderQuality=0,renderer=0,fov=70,aspect=0;
+ bool difficultyLocked=false;bool open=false,hasGame=false,invert=false,sway=false,headBob=false;unsigned difficulty=1,sensitivity=30,sfx=100,music=100,resolution=0,renderQuality=0,renderer=
+#if !defined(_WIN32)
+ 2,   /* Linux fresh settings: default to Vulkan (bgfx has no D3D11 here; 0 fell back to software). */
+#else
+ 0,
+#endif
+ fov=70,aspect=0;
  // Slot 8 (Restart) is kept so older settings files still line up, but it is no longer shown or used: the mission is
  // restarted from the pause menu only. Controls rows skip it (bindingAt).
  static constexpr unsigned HiddenBinding=8;unsigned bindingRows()const{return unsigned(bindings.size())-1;}unsigned bindingAt(unsigned row)const{return row<HiddenBinding?row:row+1;}
