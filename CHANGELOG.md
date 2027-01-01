@@ -83,6 +83,13 @@ numbers; this file tracks the port's work.
   caps check used D24S8), and a failed allocation raises a clean error instead of crashing.
 - Fullscreen and borderless fullscreen now take effect on Wayland: the window layer asks
   SDL for fullscreen when the game switches the window to its popup style.
+- The hidden self-test check windows keep the size the test asks for on Linux: a compositor
+  that force-resizes resizable windows (this machine's Xwayland shrinks them to a fixed size)
+  would otherwise shrink the window mid-test, and the pixel checks read the window's own
+  backbuffer. The GPU and retro check windows are now non-resizable on Linux (the main game
+  window stays resizable), `--gpu-self-test` waits for the compositor to apply each resize
+  before it captures, and `explorerWindowBounds` returns the picture's own size for a display
+  that reports a 0x0 work area instead of a 0x0 rect. Game rendering is unchanged.
 
 ## Milestone 6 — HD texture packs on Linux (2026-12-30) ✅
 

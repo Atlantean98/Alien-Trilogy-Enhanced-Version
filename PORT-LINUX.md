@@ -43,6 +43,11 @@ GPU/display is available. If Vulkan init still fails, bgfx falls back to softwar
 Linux builds ship SPIR-V shaders for the Vulkan renderer (OpenGL is not shader-compiled).
 Vulkan also needs a real display (Wayland or X11 with a GPU driver), not `Xvfb`.
 
+Window sizing: the hidden self-test check windows are created non-resizable on Linux, so a
+compositor that force-resizes resizable windows cannot shrink them mid-test; `--gpu-self-test`
+waits for the compositor to apply each resize before it captures. A display that reports a 0x0
+work area (some X11 compositors) gets the picture's own size.
+
 With disc data imported (`GameData/PS1/CD`), the port's checks pass on the real display. Self-tests
 report through the exit code and `decompilation/reports/exploration-error.txt` (only written on
 failure; stdout is normally empty):
