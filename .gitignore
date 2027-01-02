@@ -6,6 +6,8 @@
 /*
 !/.gitignore
 !/README.md
+!/PORT-LINUX.md
+!/CHANGELOG.md
 !/LICENSE
 !/CONTRIBUTING.md
 !/.github/
@@ -51,6 +53,7 @@
 !/decompilation/reports/
 /decompilation/cpp/build/
 /decompilation/cpp/build-release/
+/decompilation/cpp/build-linux/
 /decompilation/cpp/package/
 /decompilation/reports/*
 !/decompilation/reports/.gitkeep
@@ -107,6 +110,11 @@ CMakeFiles/
 
 # the libraries ship prebuilt SDL3 binaries the PC build links against
 !/decompilation/third_party/**
+
+# Linux port: SDL3 source fetched locally for the add_subdirectory build (same version the Windows
+# binaries ship); kept out of the repo so the Windows tree stays binary-only, as published.
+/decompilation/third_party/sdl3/SDL3-3.4.20-src/
+/decompilation/third_party/sdl3/SDL3-3.4.20.tar.gz
 
 # Service Record signing key (release builds): never commit
 decompilation/cpp/ServiceKey.txt

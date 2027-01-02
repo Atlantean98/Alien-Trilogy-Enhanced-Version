@@ -1,9 +1,14 @@
 #include "ExplorerDiagnostics.h"
 #define NOMINMAX
 #include <windows.h>
+#if defined(_WIN32)
 #include <mmdeviceapi.h>
 #include <audioclient.h>
 #include <avrt.h>
+#endif
+#if !defined(_WIN32)
+#include <SDL3/SDL_audio.h>   /* the Linux port plays through SDL3 instead of WASAPI */
+#endif
 #include <future>
 #include "ExplorerAudio.h"
 #include "ExplorerAssets.h"
@@ -84,7 +89,11 @@ std::vector<std::shared_ptr<Sound>> ps1SoundBank(const std::filesystem::path& pa
 }
 }
 struct ExplorerAudio::Impl {
-    HANDLE event{};std::thread worker;std::atomic<bool> stop=false,deviceReady=false;std::atomic<unsigned> submitted=0,starved=0;std::atomic<long> deviceError=0;unsigned deviceFrames=0;std::filesystem::path statusPath;std::mutex mutex;unsigned trackNumber=0;bool paused=false,musicEnabled=true;float sfxVolume=1,musicVolume=1;bool moviePaused=false;bool headphones=false;float pitch=1;   /* Chipmunk mode cheat: effects play this much faster and higher */float listenerX=0,listenerZ=0,listenerYaw=0;bool second=false;float secondX=0,secondZ=0,secondYaw=0;   /* split-screen: player 2 hears too (each sound from the nearer player) */
+    HANDLE event{};std::thread worker;std::atomic<bool> stop=false,deviceReady=false;std::atomic<unsigned> submitted=0,starved=0;std::atomic<long> deviceError=0;unsigned deviceFrames=0;
+#if !defined(_WIN32)
+    SDL_AudioStream* audioStream{};   /* Linux: the SDL3 playback stream; destroying it also closes the device */
+#endif
+    std::filesystem::path statusPath;std::mutex mutex;unsigned trackNumber=0;bool paused=false,musicEnabled=true;float sfxVolume=1,musicVolume=1;bool moviePaused=false;bool headphones=false;float pitch=1;   /* Chipmunk mode cheat: effects play this much faster and higher */float listenerX=0,listenerZ=0,listenerYaw=0;bool second=false;float secondX=0,secondZ=0,secondYaw=0;   /* split-screen: player 2 hears too (each sound from the nearer player) */
     std::vector<Voice> voices;std::vector<std::shared_ptr<Sound>> bank;std::map<std::string,std::shared_ptr<Sound>> cache;std::map<std::string,std::vector<std::shared_ptr<Sound>>> ps1Banks;std::shared_ptr<Sound> track;std::array<std::shared_ptr<Sound>,2> trackerSamples;unsigned missing{},trackerTailFrames{},ps1Weapons{},ps1Permanent{},ps1Level{};
     const std::vector<std::shared_ptr<Sound>>& loadPs1Bank(const std::filesystem::path& root,const std::string& relative){
         auto found=ps1Banks.find(relative);
@@ -135,12 +144,23 @@ struct ExplorerAudio::Impl {
             for(unsigned c=0;c<2;++c)out[frame*2+c]=static_cast<short>(std::tanh(mixed[c]/32768.f)*30000.f);}
         std::erase_if(voices,[](const Voice& v){return !v.loop&&v.position>=v.sound->samples.size()/v.sound->channels;});}
 };
+// The diagnostics report names the backend that fed the device.
+#if defined(_WIN32)
+constexpr const char* kAudioBackend="WASAPI shared event";
+#else
+constexpr const char* kAudioBackend="SDL3 audio stream callback";
+#endif
 ExplorerAudio::ExplorerAudio():impl(std::make_unique<Impl>()){}
 ExplorerAudio::~ExplorerAudio(){auto& p=*impl;p.stop=true;if(p.event)SetEvent(p.event);if(p.worker.joinable())p.worker.join();if(p.event)CloseHandle(p.event);
-    if(!p.statusPath.empty()&&p.submitted){std::ofstream log(p.statusPath);log<<"{\n  \"backend\": \"WASAPI shared event\",\n  \"sample_rate\": "<<OutputRate<<",\n  \"endpoint_buffer_frames\": "<<p.deviceFrames<<",\n  \"submitted_buffers\": "<<p.submitted<<",\n  \"empty_buffer_observations\": "<<p.starved<<",\n  \"last_hresult\": "<<p.deviceError<<"\n}\n";}
+#if !defined(_WIN32)
+    /* Stop SDL's clock, then destroy the stream (destroying it also closes its device). */
+    if(p.audioStream){SDL_PauseAudioStreamDevice(p.audioStream);SDL_DestroyAudioStream(p.audioStream);p.audioStream=nullptr;}
+#endif
+    if(!p.statusPath.empty()&&p.submitted){std::ofstream log(p.statusPath);log<<"{\n  \"backend\": \""<<kAudioBackend<<"\",\n  \"sample_rate\": "<<OutputRate<<",\n  \"endpoint_buffer_frames\": "<<p.deviceFrames<<",\n  \"submitted_buffers\": "<<p.submitted<<",\n  \"empty_buffer_observations\": "<<p.starved<<",\n  \"last_hresult\": "<<p.deviceError<<"\n}\n";}
 }
 bool ExplorerAudio::start(){
     auto& p=*impl;if(p.deviceReady)return true;if(p.worker.joinable())return false;
+#if defined(_WIN32)
     p.event=CreateEventW(nullptr,FALSE,FALSE,nullptr);if(!p.event)return false;
     std::promise<bool> initialized;auto result=initialized.get_future();
     p.worker=std::thread([&p,started=std::move(initialized)]()mutable{
@@ -167,6 +187,48 @@ bool ExplorerAudio::start(){
         if(render)render->Release();if(client)client->Release();if(endpoint)endpoint->Release();if(enumerator)enumerator->Release();if(SUCCEEDED(apartment))CoUninitialize();
     });
     return result.get();
+#else
+    // Linux: SDL3 audio (PipeWire/ALSA/Pulse, dummy as a last resort) instead of
+    // WASAPI. The same mixer (fill()) feeds an SDL audio stream through its data
+    // callback; deviceReady gates every playback call exactly as on Windows.
+    if(!SDL_InitSubSystem(SDL_INIT_AUDIO)){
+        char text[160];snprintf(text,sizeof text,"audio subsystem unavailable: %s",SDL_GetError());ExplorerDiagnostics::error(text);return false;
+    }
+    SDL_AudioSpec desired{};
+    desired.freq=OutputRate;desired.channels=2;desired.format=SDL_AUDIO_S16LE;   /* SDL3's spec carries format/channels/freq; the stream manages buffering */
+    // SDL3's audio thread pulls data through this callback (the SDL3 example's
+    // FeedTheAudioStreamMore pattern): additional_amount bytes are needed right
+    // now. The same mixer (fill()) feeds them in BufferFrames chunks, exactly
+    // like the WASAPI worker does on Windows; SDL queues what is put and trickles
+    // it out as the hardware asks for it. Captureless, so it converts to SDL's C
+    // callback; defined inside the member function so it can reach the private Impl.
+    auto pump=+[](void* userdata,SDL_AudioStream* stream,int additional,int total){
+        (void)total;   /* informational only: how much the stream is eating right now */
+        auto* p=static_cast<ExplorerAudio::Impl*>(userdata);
+        unsigned want=unsigned(additional)/(2*sizeof(short));   /* stereo int16: 4 bytes per frame */
+        unsigned done=0;
+        while(done<want){
+            short chunk[BufferFrames*2];
+            unsigned n=std::min(want-done,BufferFrames);
+            p->fill(chunk,n);
+            if(!SDL_PutAudioStreamData(stream,chunk,int(n)*2*sizeof(short)))break;
+            done+=n;
+        }
+        ++p->submitted;
+    };
+    p.audioStream=SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&desired,pump,impl.get());
+    if(!p.audioStream){char text[160];snprintf(text,sizeof text,"audio device unavailable: %s",SDL_GetError());ExplorerDiagnostics::error(text);return false;}
+    /* SDL_OpenAudioDeviceStream starts the device paused; resume it to start the clock. */
+    if(!SDL_ResumeAudioStreamDevice(p.audioStream)){
+        SDL_DestroyAudioStream(p.audioStream);p.audioStream=nullptr;
+        char text[160];snprintf(text,sizeof text,"audio device could not start: %s",SDL_GetError());ExplorerDiagnostics::error(text);return false;
+    }
+    SDL_AudioSpec actual{};int sampleFrames=0;   /* what the hardware settled on, for the status report */
+    SDL_AudioDeviceID device=SDL_GetAudioStreamDevice(p.audioStream);
+    if(device&&SDL_GetAudioDeviceFormat(device,&actual,&sampleFrames)&&sampleFrames>0)p.deviceFrames=unsigned(sampleFrames);
+    p.deviceReady=true;
+    return true;
+#endif
 }
 void ExplorerAudio::pause(bool value){std::lock_guard lock(impl->mutex);impl->paused=value;}
 void ExplorerAudio::music(bool value){auto& p=*impl;std::lock_guard lock(p.mutex);p.musicEnabled=value;std::erase_if(p.voices,[](const Voice& v){return v.loop&&!v.weapon&&!v.ambient;});if(value&&p.track)p.voices.push_back({p.track,0,MusicGain,true});}

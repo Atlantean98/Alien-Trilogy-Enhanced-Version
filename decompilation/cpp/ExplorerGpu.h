@@ -5,6 +5,13 @@
 #include <memory>
 #include <vector>
 #include <array>
+#ifdef _WIN32
+// Windows: bgfx's D3D11/D3D12/Vulkan backends render into the HWND directly, so there
+// is no separate native surface to resolve (and no SDL to ask). explorerNativeHandle()
+// reports "not available" and initialize() keeps passing the HWND, exactly as before.
+struct ExplorerNativeHandle { bool valid=false; bool wayland=false; void* nwh=nullptr; void* ndt=nullptr; };
+inline ExplorerNativeHandle explorerNativeHandle(HWND) { return {}; }
+#endif
 struct ExplorerGpuVertex {float x,y,z,u,v,r,g,b,a;};
 // One GPU scene implementation shared by D3D11, D3D12 and Vulkan.
 class ExplorerGpu {
@@ -30,7 +37,7 @@ public:
  void hudSprite(const std::vector<unsigned>& pixels,unsigned width,unsigned height,float left,float top,float scale);   // a red vignette for this frame, over the world and under the HUD
  // The HUD on its own layer (HUD opacity under 100%): drawn over the HUD layer at alpha (0-255), this frame only.
  void hudLayer(const unsigned* pixels,unsigned width,unsigned height,unsigned alpha);
- void setDepthOfField(float strength);void finish(bool opaque,unsigned brightness=255);void setPhotoFilter(unsigned filter);
+ void setDepthOfField(float strength);void setBloom(float strength);void setSuperSample(unsigned percent);void setSsao(float strength);void finish(bool opaque,unsigned brightness=255);void setPhotoFilter(unsigned filter);
  void screenshot(const std::filesystem::path&);const char* name()const;
  unsigned drawCalls()const;unsigned triangles()const;
 private:struct Impl;std::unique_ptr<Impl> p;

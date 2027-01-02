@@ -1,3 +1,9 @@
+// The Linux HD-texture codec's stb implementations live in exactly one translation unit
+// (every TU that includes ExplorerHdTextures.h sees the declarations; Windows uses WIC).
+#if !defined(_WIN32)
+#define STB_IMAGE_IMPLEMENTATION
+#define STB_IMAGE_WRITE_IMPLEMENTATION
+#endif
 #include "ExplorerHdTextures.h"
 #include "ExplorerSaveState.h"
 #include "ExplorerAssets.h"

@@ -21,6 +21,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -69,7 +70,11 @@ public:
     // Switch language (an unknown code, or "en", is English).
     void select(const std::wstring& code) {
         table.clear(); upper.clear(); missions.clear(); cache.clear(); selected = L"en";
+#if defined(_WIN32)
         if (wchar_t* file = _wgetenv(L"TRILOGY_LANGUAGE_MISSING"); file && *file) missingFile = file;   // development: log untranslated text
+#else
+        if (const char* file = std::getenv("TRILOGY_LANGUAGE_MISSING"); file && *file) missingFile = std::filesystem::path(std::string(file));   // development: log untranslated text
+#endif
         auto pack = std::find_if(found.begin(), found.end(), [&](auto& p) { return p.code == code; });
         if (pack == found.end() || pack->file.empty()) return;
         selected = pack->code;

@@ -23,11 +23,19 @@ class Chd:
         self.lib.chd_close.argtypes = [C.c_void_p]
         self.lib.chd_error_string.argtypes = [C.c_int]
         self.lib.chd_error_string.restype = C.c_char_p
-        self.crt = C.CDLL('ucrtbase')
-        self.crt._wfopen.argtypes = [C.c_wchar_p, C.c_wchar_p]
-        self.crt._wfopen.restype = C.c_void_p
+        if os.name == 'nt':
+            # libchdr.dll is linked against the UCRT: the FILE* must come from that same CRT.
+            self.crt = C.CDLL('ucrtbase')
+            self.crt._wfopen.argtypes = [C.c_wchar_p, C.c_wchar_p]
+            self.crt._wfopen.restype = C.c_void_p
+            self.file = self.crt._wfopen(str(self.path.resolve()), 'rb')
+        else:
+            # Linux: the shared libchdr.so is linked against glibc, so open through it.
+            self.crt = C.CDLL(None)
+            self.crt.fopen.argtypes = [C.c_char_p, C.c_char_p]
+            self.crt.fopen.restype = C.c_void_p
+            self.file = self.crt.fopen(os.fsencode(str(self.path.resolve())), b'rb')
         self.crt.fclose.argtypes = [C.c_void_p]
-        self.file = self.crt._wfopen(str(self.path.resolve()), 'rb')
         if not self.file:
             raise OSError('Cannot open the selected CHD.')
         self.handle = C.c_void_p()

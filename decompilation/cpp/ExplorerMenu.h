@@ -117,7 +117,13 @@ public:
  bool pvpLocked=false,pvpChanged=false;PvpSettings pvpOwn{};
  PvpSettings pvpCurrent()const;void pvpApply(const PvpSettings&);
  void lockPvp(bool on){if(on==pvpLocked)return;if(on){pvpOwn=pvpCurrent();pvpApply(PvpLockedSettings);}else pvpApply(pvpOwn);pvpLocked=on;pvpChanged=true;}bool draggingFov()const;
- bool difficultyLocked=false;bool open=false,hasGame=false,invert=false,sway=false,headBob=false;unsigned difficulty=1,sensitivity=30,sfx=100,music=100,resolution=0,renderQuality=0,renderer=0,fov=70,aspect=0;
+ bool difficultyLocked=false;bool open=false,hasGame=false,invert=false,sway=false,headBob=false;unsigned difficulty=1,sensitivity=30,sfx=100,music=100,resolution=0,renderQuality=0,renderer=
+#if !defined(_WIN32)
+ 2,   /* Linux fresh settings: default to Vulkan (bgfx has no D3D11 here; 0 fell back to software). */
+#else
+ 0,
+#endif
+ fov=70,aspect=0;
  // Slot 8 (Restart) is kept so older settings files still line up, but it is no longer shown or used: the mission is
  // restarted from the pause menu only. Controls rows skip it (bindingAt).
  static constexpr unsigned HiddenBinding=8;unsigned bindingRows()const{return unsigned(bindings.size())-1;}unsigned bindingAt(unsigned row)const{return row<HiddenBinding?row:row+1;}
@@ -141,6 +147,9 @@ public:
  bool freeLook=true;bool recordReplays=true;   // Replays page: record each mission and Survival run
  bool reducedPain=false;
  unsigned retroResolution=0;bool integerScaling=false,ps1Wobble=false,ps1Dither=false,scanlines=false;unsigned scanlineStrength=50;   /* Graphics (issue 74): the world at full size, a whole-number part of it (1/2..1/6) or the original 240 lines, whole-number scaling for 240, PS1 jitter and warp */
+ unsigned bloomStrength=0;   /* Graphics: bloom glow over the world, 0 = off, 10-100% */
+ unsigned renderScale=0;   /* Graphics: supersampling of the world, 0 off, 1 = 1.5x, 2 = 2x */
+ unsigned ssao=0;   /* Graphics: ambient occlusion strength over the world, 0 off, 10-100% in steps of 10 */
  static constexpr unsigned RetroDivisors[5]={1,2,3,4,6},RetroOriginal=5;   /* retroResolution: 0-4 divide the picture by these, 5 the original 240 lines */
  static unsigned retroDivisor(unsigned resolution){return resolution<RetroOriginal?RetroDivisors[resolution]:1;}
  unsigned crtFilter=0;   // Graphics: 0 off, 1 the game, 2 the Auto Mapper, 3 both (ExplorerCrt.h)
