@@ -4,6 +4,24 @@ Notable changes, newest first. The Linux port's milestones are the release units
 holds the build steps and the state of each milestone). Upstream releases keep their own version
 numbers; this file tracks the port's work.
 
+## Unreleased (2027-01-02)
+
+### Fixed
+
+- The Steam on-screen keyboard no longer pops up when the game starts on Steam Deck (and in
+  Big Picture in general): the compat layer disables SDL3's OSK hints before `SDL_Init`
+  (`SDL_ENABLE_SCREEN_KEYBOARD` and `SDL_ENABLE_STEAM_SCREEN_KEYBOARD` = `0`, the Steam one
+  with `SDL_HINT_OVERRIDE`), because Steam's `SteamDeck=1` makes SDL's "auto" default turn
+  the OSK on even with a physical keyboard attached. Menu text input (WM_CHAR) keeps working
+  from the physical keyboard.
+- Black screen (audio only) with the Vulkan renderer when launching from Steam's Game Mode on a
+  Steam Deck: gamescope never presents the native Wayland `wl_surface` bgfx draws into (the
+  software renderer worked because SDL paints its window over SHM). The compat layer now detects
+  a gamescope session (`GAMESCOPE_WAYLAND_DISPLAY` set, or `XDG_CURRENT_DESKTOP` containing
+  "gamescope") and, unless the user already set `SDL_VIDEODRIVER`, forces `SDL_VIDEODRIVER=x11`
+  so the window goes through XWayland, which Game Mode does composite — the same trick WProton
+  uses for its menus. An explicit `SDL_VIDEODRIVER` in the environment still overrides this.
+
 ## Unreleased — post-milestone-6 hygiene (2026-12-30)
 
 ### Added

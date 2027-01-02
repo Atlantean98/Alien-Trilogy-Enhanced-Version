@@ -48,6 +48,27 @@ compositor that force-resizes resizable windows cannot shrink them mid-test; `--
 waits for the compositor to apply each resize before it captures. A display that reports a 0x0
 work area (some X11 compositors) gets the picture's own size.
 
+Steam Deck / Big Picture: the Steam on-screen keyboard (OSK) is suppressed by default.
+SDL3 enables the OSK because Steam exports `SteamDeck=1` (and the OSK hint itself from the
+environment in Big Picture), and the "auto" default then shows the keyboard even with a
+physical keyboard attached. `explorerSdlInit()` (Win32Compat.h) sets
+`SDL_ENABLE_SCREEN_KEYBOARD` and `SDL_ENABLE_STEAM_SCREEN_KEYBOARD` to `0` before `SDL_Init`
+(the Steam hint with `SDL_HINT_OVERRIDE`, which is what wins over the environment value
+Steam injects). Menu text input keeps working from the physical keyboard. As an alternative
+the same variables can be exported in the environment (e.g. in the Proton launch options):
+`SDL_ENABLE_SCREEN_KEYBOARD=0` and `SDL_ENABLE_STEAM_SCREEN_KEYBOARD=0`.
+
+Steam Deck Game Mode (gamescope session): the port forces SDL to X11/XWayland when running
+inside gamescope and no video driver is set by the user. Native Wayland draws into a `wl_surface`
+that gamescope's compositor never presents, so with the Vulkan (bgfx) renderer audio plays but the
+screen stays black; the software renderer looked fine because SDL paints its window surface over
+SHM, which gamescope does composite. Gamescope is detected via `GAMESCOPE_WAYLAND_DISPLAY` or
+`XDG_CURRENT_DESKTOP` containing "gamescope", and then `SDL_VIDEODRIVER=x11` is set before
+`SDL_Init` (XWayland windows are the ones Game Mode actually shows, the same approach WProton
+takes for its SDL/Qt menus). An explicit `SDL_VIDEODRIVER=...` in the environment always wins,
+so to test native Wayland under gamescope anyway: `SDL_VIDEODRIVER=wayland ./recovered_world_explorer
+--renderer vulkan` (at your own risk: expect a black screen).
+
 With disc data imported (`GameData/PS1/CD`), the port's checks pass on the real display. Self-tests
 report through the exit code and `decompilation/reports/exploration-error.txt` (only written on
 failure; stdout is normally empty):

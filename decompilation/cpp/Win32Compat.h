@@ -1906,6 +1906,36 @@ inline BOOL AlphaBlend(HDC hdcDest, int xDest, int yDest, int wDest, int hDest, 
 inline void explorerSdlInit() {
     static std::once_flag flag;
     std::call_once(flag, [] {
+        // Steam Deck / Big Picture: suppress the on-screen keyboard.
+        // SDL3 would enable the OSK because Steam sets SteamDeck=1 in the
+        // environment and the "auto" default of these hints then forces it on
+        // even with a physical keyboard attached. The game only needs text
+        // input from the physical keyboard (WM_CHAR in menus), so we disable
+        // the OSK here, before SDL_Init (hints must be set before
+        // SDL_StartTextInput / subsystem init). The Steam-specific hint is
+        // passed as a string literal + SDL_HINT_OVERRIDE in case the installed
+        // SDL3 header predates the SDL_HINT_ENABLE_STEAM_SCREEN_KEYBOARD macro
+        // (it exists since 3.4.12; we build against 3.4.20).
+        SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "0");
+        SDL_SetHintWithPriority("SDL_ENABLE_STEAM_SCREEN_KEYBOARD", "0", SDL_HINT_OVERRIDE);
+        // Steam Deck Game Mode (gamescope session): force SDL onto X11/XWayland
+        // when the user has not picked a video driver. With native Wayland the
+        // bgfx/Vulkan layer creates the swapchain on a wl_surface that
+        // gamescope's compositor never presents, so audio plays but the screen
+        // stays black (the software renderer looked fine because SDL paints the
+        // window surface over SHM, which gamescope does composite). Gamescope
+        // exposes itself either via GAMESCOPE_WAYLAND_DISPLAY or as
+        // XDG_CURRENT_DESKTOP=gamescope; XWayland windows are the ones that
+        // actually show up in Game Mode, matching what WProton does for its
+        // SDL/Qt menus. An explicit SDL_VIDEODRIVER set by the user always wins.
+        const char* gsWayland = std::getenv("GAMESCOPE_WAYLAND_DISPLAY");
+        const char* desktop = std::getenv("XDG_CURRENT_DESKTOP");
+        const char* driver = std::getenv("SDL_VIDEODRIVER");
+        bool inGamescope = (gsWayland && gsWayland[0] != '\0')
+                        || (desktop && std::strstr(desktop, "gamescope"));
+        if (inGamescope && (driver == nullptr || driver[0] == '\0')) {
+            ::setenv("SDL_VIDEODRIVER", "x11", 1);
+        }
         SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD);
     });
 }
