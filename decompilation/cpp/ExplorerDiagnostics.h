@@ -442,6 +442,29 @@ inline void finish(int code) {
         }
         std::snprintf(line, sizeof line, "RAM: %.1f GB\r\n", totalKb * 1024.0 / 1073741824.0); out += line;
         std::snprintf(line, sizeof line, "Display: managed by the window layer\r\n"); out += line;
+        // Display environment: enough to tell Steam Deck game mode (gamescope)
+        // from desktop, Wayland from X11, and which SDL video driver is in
+        // effect, so a black-screen report can be diagnosed from the log alone.
+        const char* vSession = std::getenv("XDG_SESSION_TYPE");
+        const char* vWl      = std::getenv("WAYLAND_DISPLAY");
+        const char* vX11     = std::getenv("DISPLAY");
+        const char* vGs      = std::getenv("GAMESCOPE_WAYLAND_DISPLAY");
+        const char* vDesktop = std::getenv("XDG_CURRENT_DESKTOP");
+        const char* vSteam   = std::getenv("SteamDeck");
+        const char* vDriver  = std::getenv("SDL_VIDEODRIVER");
+        auto envSet = [](const char* v) { return v != nullptr && v[0] != 0; };
+        bool inGamescope = envSet(vGs)
+                        || (envSet(vDesktop) && std::strstr(vDesktop, "gamescope") != nullptr);
+        std::snprintf(line, sizeof line,
+            "Display env: session=%s wayland=%s x11=%s gamescope=%s desktop=%s steamdeck=%s SDL_VIDEODRIVER=%s\r\n",
+            envSet(vSession) ? vSession : "none",
+            envSet(vWl)      ? vWl      : "none",
+            envSet(vX11)     ? vX11     : "none",
+            inGamescope      ? "yes"    : "no",
+            envSet(vDesktop) ? vDesktop : "none",
+            envSet(vSteam)   ? vSteam   : "none",
+            envSet(vDriver)  ? vDriver  : "unset");
+        out += line;
         return out;
     }
     inline std::string stack() {
